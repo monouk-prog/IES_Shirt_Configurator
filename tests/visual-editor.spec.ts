@@ -50,6 +50,7 @@ test("each area has independent positions, rotation, scale, and camera", async (
   for (const [zone, camera] of [["front_left_chest", "front"], ["back", "back"], ["left_sleeve", "left"], ["right_sleeve", "right"]]) {
     await page.locator("#placement-zone").selectOption(zone);
     const panel = page.locator(`[data-zone="${zone}"]`);
+    await panel.getByText("Position & rotation", { exact: true }).click();
     const prefix = `#field-placements-${zone}`;
     await page.locator(`${prefix}-offset-x`).fill("12.5");
     await page.locator(`${prefix}-offset-y`).fill("-18");
@@ -65,6 +66,7 @@ test("each area has independent positions, rotation, scale, and camera", async (
 
 test("rotation dial dragging and keyboard slider update YAML", async ({ page }) => {
   const panel = page.locator('[data-zone="front_left_chest"]');
+  await panel.getByText("Position & rotation", { exact: true }).click();
   const dial = panel.locator(".rotation-dial");
   await dial.scrollIntoViewIfNeeded();
   const bounds = (await dial.boundingBox())!;
@@ -108,6 +110,7 @@ test("YAML edits synchronize controls and preserve unrelated project fields", as
   config.print_notes = { fabric: "Cotton", dpi: 300 };
   await setYaml(page, config);
   await expect(page.locator("#field-colors-body")).toHaveValue("#abcdef");
+  await page.locator('[data-zone="front_left_chest"]').getByText("Position & rotation", { exact: true }).click();
   await expect(page.locator("#field-placements-front_left_chest-offset-x")).toHaveValue("-24.5");
   await expect(page.locator("#field-placements-front_left_chest-rotation")).toHaveValue("270");
   await page.locator("#field-placements-front_left_chest-offset-y").fill("7");
@@ -123,8 +126,11 @@ test("invalid YAML or wrong field types disable controls and recover without los
     await expect(page.locator("#design-fields")).toHaveJSProperty("disabled", true);
     await expect(page.locator("#field-colors-body")).toBeDisabled();
     await expect(page.locator("#visual-editor-status")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Open shirt.yaml", exact: true })).toBeVisible();
     await expect(page.locator("#yaml-editor")).toHaveValue(invalid);
   }
+  await page.getByRole("button", { name: "Open shirt.yaml", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "shirt.yaml", exact: true })).toHaveAttribute("aria-selected", "true");
   await setYaml(page, original);
   await expect(page.locator("#design-fields")).toHaveJSProperty("disabled", false);
   await expect(page.locator("#visual-editor-status")).toBeHidden();
@@ -134,6 +140,7 @@ test("exported bundle contains visual edits and can be imported and reset", asyn
   await page.getByText("Design details", { exact: true }).click();
   await page.getByLabel("Design name", { exact: true }).fill("My visual design");
   await page.getByLabel("Authors (separate with commas)", { exact: true }).fill("Alice, Bob");
+  await page.locator('[data-zone="front_left_chest"]').getByText("Position & rotation", { exact: true }).click();
   await page.locator("#field-placements-front_left_chest-offset-x").fill("33");
   const downloadPromise = page.waitForEvent("download");
   await page.locator("#btn-export-bundle").click();

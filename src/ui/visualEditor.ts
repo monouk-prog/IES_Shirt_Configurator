@@ -1,5 +1,5 @@
 import yaml from "js-yaml";
-import type { LoadedAsset, ShirtConfig } from "../config/schema";
+import type { LoadedAsset, ShirtConfig, ValidationIssue } from "../config/schema";
 import type { CameraPreset } from "../scene/studio";
 
 type FieldValue = string | number | string[] | { x: number; y: number } | null;
@@ -80,9 +80,11 @@ function hslToHex(hue: number, saturation: number, lightness: number): string {
 
 export class VisualEditor {
   private readonly fields = document.getElementById("design-fields") as HTMLFieldSetElement;
-  private readonly status = document.getElementById("visual-editor-status") as HTMLParagraphElement;
+  private readonly status = document.getElementById("visual-editor-status") as HTMLElement;
+  private readonly statusText = document.getElementById("visual-editor-status-text") as HTMLElement;
   private readonly bindings: FieldBinding[] = [];
   private readonly assetSelects: HTMLSelectElement[] = [];
+  private readonly zoneStatusEls = new Map<string, HTMLElement>();
 
   constructor(
     private readonly readYaml: () => string,
@@ -99,10 +101,31 @@ export class VisualEditor {
     this.fields.disabled = config === null;
     this.status.hidden = config !== null;
     if (!config) {
-      this.status.textContent = "Fix the errors in shirt.yaml to continue using the visual editor. Your last preview is kept.";
+      this.statusText.textContent = "Fix the errors in shirt.yaml to continue using the visual editor. Your last preview is kept.";
       return;
     }
     for (const binding of this.bindings) binding.sync(config);
+  }
+
+  updateZoneIssues(issues: ValidationIssue[]): void {
+    for (const [zone, el] of this.zoneStatusEls) {
+      const zoneIssues = issues.filter((issue) => issue.path.includes(`placements.${zone}`));
+      const errors = zoneIssues.filter((issue) => issue.level === "error").length;
+      const warnings = zoneIssues.filter((issue) => issue.level === "warning").length;
+      el.className = "zone-status-pill";
+      if (errors > 0) {
+        el.classList.add("is-error");
+        el.textContent = `${errors} error${errors > 1 ? "s" : ""}`;
+        el.hidden = false;
+      } else if (warnings > 0) {
+        el.classList.add("is-warning");
+        el.textContent = `${warnings} warn`;
+        el.hidden = false;
+      } else {
+        el.textContent = "";
+        el.hidden = true;
+      }
+    }
   }
 
   updateAssets(assets: Map<string, LoadedAsset>): void {
@@ -138,18 +161,22 @@ export class VisualEditor {
     } catch (error) {
       this.fields.disabled = true;
       this.status.hidden = false;
-      this.status.textContent = error instanceof Error ? error.message : "Check shirt.yaml before editing.";
+      this.statusText.textContent = error instanceof Error ? error.message : "Check shirt.yaml before editing.";
     }
   }
 
-  private section(title: string, open = true): HTMLElement {
+  private section(title: string, open = true): { content: HTMLElement; meta: HTMLElement } {
     const details = element("details", "control-section");
     details.open = open;
-    details.append(element("summary", "section-title", title));
+    const summary = element("summary", "section-title");
+    summary.append(element("span", "section-label", title));
+    const meta = element("span", "section-meta");
+    summary.append(meta);
+    details.append(summary);
     const content = element("div", "section-content");
     details.append(content);
     this.fields.append(details);
-    return content;
+    return { content, meta };
   }
 
   private labeledField(parent: HTMLElement, title: string, path: string): { row: HTMLElement; id: string } {
@@ -277,28 +304,40 @@ export class VisualEditor {
     } });
   }
 
-  private offsets(parent: HTMLElement, path: string): void {
+  private offsets(parent: HTMLElement, path: string, showHelp = true): void {
     const grid = element("div", "field-grid");
     parent.append(grid);
     this.numberField(grid, "X position (px)", `${path}.offset.x`, 0, undefined, undefined, "any");
     this.numberField(grid, "Y position (px)", `${path}.offset.y`, 0, undefined, undefined, "any");
-    parent.append(element("p", "field-help", "0, 0 is the default placement. Positive Y moves up; negative Y moves down."));
+    if (showHelp) {
+      parent.append(element("p", "field-help", "0, 0 is the default placement. Positive Y moves up; negative Y moves down."));
+    }
   }
 
-  private transformFields(parent: HTMLElement, path: string): void {
-    parent.append(element("h4", "control-subheading", "Position & rotation"));
-    this.offsets(parent, path);
-    this.numberField(parent, "Scale (1 = original size)", `${path}.scale`, 1, 0.05, 5, "0.05");
+  private transformFields(parent: HTMLElement, path: string, zoneNote?: string): void {
+    const details = element("details", "transform-details");
+    const summary = element("summary", "transform-summary");
+    summary.append(element("span", "section-label", "Position & rotation"));
+    const meta = element("span", "section-meta");
+    summary.append(meta);
+    const body = element("div", "transform-body");
+    details.append(summary, body);
+    parent.append(details);
+
+    if (zoneNote) body.append(element("p", "field-help transform-note", zoneNote));
+    this.offsets(body, path);
+    this.numberField(body, "Scale (1 = original size)", `${path}.scale`, 1, 0.05, 5, "0.05");
+
+    const rotationFieldset = element("fieldset", "rotation-fieldset");
+    rotationFieldset.append(element("legend", "field-label", "Rotation (°)"));
     const rotation = element("div", "rotation-control");
     const dial = element("div", "rotation-dial");
     dial.setAttribute("aria-hidden", "true");
     dial.title = "Drag to rotate, or use the slider and degree field";
     dial.append(element("span", "dial-needle"));
     const sliderWrap = element("div", "rotation-slider");
-    const sliderLabel = element("label", "field-label", "Rotation");
-    sliderLabel.htmlFor = `rotation-${path}`;
     const slider = element("input");
-    slider.id = sliderLabel.htmlFor;
+    slider.id = `rotation-${path}`;
     slider.type = "range";
     slider.min = "-180";
     slider.max = "180";
@@ -306,10 +345,25 @@ export class VisualEditor {
     slider.setAttribute("aria-label", "Rotation slider");
     const limits = element("div", "range-limits");
     limits.append(element("span", "", "−180°"), element("span", "", "180°"));
-    sliderWrap.append(sliderLabel, slider, limits);
+    sliderWrap.append(slider, limits);
     rotation.append(dial, sliderWrap);
-    const degrees = this.numberField(rotation, "Degrees", `${path}.rotation`, 0, undefined, undefined, "any");
-    parent.append(rotation);
+    const degrees = element("input", "design-input");
+    degrees.type = "number";
+    degrees.id = `field-${path.replaceAll(".", "-")}-rotation`;
+    degrees.step = "any";
+    degrees.setAttribute("aria-label", "Degrees");
+    degrees.addEventListener("input", () => {
+      if (degrees.value !== "" && degrees.validity.valid && Number.isFinite(degrees.valueAsNumber)) {
+        this.write(`${path}.rotation`, degrees.valueAsNumber);
+      }
+    });
+    degrees.addEventListener("change", () => {
+      if (!degrees.validity.valid) degrees.reportValidity();
+    });
+    rotation.append(degrees);
+    rotationFieldset.append(rotation);
+    body.append(rotationFieldset);
+
     const writeRotation = (value: number): void => {
       slider.value = String(value);
       this.write(`${path}.rotation`, value);
@@ -331,12 +385,24 @@ export class VisualEditor {
       if (dial.hasPointerCapture(event.pointerId)) rotateAtPointer(event);
     });
     this.bindings.push({ sync: (config) => {
+      const ox = Number(getValue(config, `${path}.offset.x`, 0));
+      const oy = Number(getValue(config, `${path}.offset.y`, 0));
+      const scale = Number(getValue(config, `${path}.scale`, 1));
       const angle = Number(getValue(config, `${path}.rotation`, 0));
+      const angleText = String(angle);
+      if (degrees.value !== angleText) degrees.value = angleText;
       const normalized = angle >= -180 && angle <= 180 ? angle : ((angle + 180) % 360 + 360) % 360 - 180;
       slider.value = String(normalized);
       slider.setAttribute("aria-valuetext", `${angle} degrees`);
       dial.style.setProperty("--angle", `${-angle}deg`);
       degrees.title = "Rotation in degrees; 0 keeps the original orientation";
+
+      const parts: string[] = [];
+      if (ox !== 0 || oy !== 0) parts.push(`${ox}, ${oy}px`);
+      if (scale !== 1) parts.push(`${scale}×`);
+      if (angle !== 0) parts.push(`${angle}°`);
+      meta.textContent = parts.length > 0 ? parts.join(" · ") : "Default";
+      meta.classList.toggle("is-adjusted", parts.length > 0);
     } });
     const reset = element("button", "btn-link placement-reset", "Reset position, scale & rotation");
     reset.type = "button";
@@ -347,7 +413,7 @@ export class VisualEditor {
         [`${path}.rotation`, 0],
       ]);
     });
-    parent.append(reset);
+    body.append(reset);
   }
 
   private assetField(parent: HTMLElement, path: string): void {
@@ -356,36 +422,92 @@ export class VisualEditor {
   }
 
   private buildDesignDetails(): void {
-    const section = this.section("Design details", false);
-    this.textField(section, "Class name", "meta.class_name");
-    this.textField(section, "Design name", "meta.design_name");
-    this.textField(section, "Authors (separate with commas)", "meta.authors", "", true);
+    const { content, meta } = this.section("Design details", false);
+    this.textField(content, "Class name", "meta.class_name");
+    this.textField(content, "Design name", "meta.design_name");
+    this.textField(content, "Authors (separate with commas)", "meta.authors", "", true);
+    this.bindings.push({ sync: (config) => {
+      const className = String(getValue(config, "meta.class_name", "") ?? "").trim();
+      const designName = String(getValue(config, "meta.design_name", "") ?? "").trim();
+      const summary = [className, designName].filter(Boolean).join(" · ");
+      meta.textContent = summary || "Not set";
+    } });
   }
 
   private buildColors(): void {
-    const section = this.section("Shirt colors");
-    const grid = element("div", "shirt-color-grid");
-    section.append(grid);
-    const colors = [
-      ["Body", "body", "#F5F5F0"], ["Collar / trim", "collar", "#1B2A4A"],
-      ["Placket", "placket", "#1B2A4A"], ["Cuffs", "cuffs", "#1B2A4A"], ["Buttons", "buttons", "#FFFFFF"],
-    ];
-    for (const [label, key, fallback] of colors) this.colorField(grid, label, `colors.${key}`, fallback);
-    section.append(element("p", "field-help", "Cuff color is saved in your YAML and export. This model has no separate cuff material to preview it."));
+    const { content } = this.section("Shirt colors");
+    const primaryGrid = element("div", "shirt-color-grid");
+    content.append(primaryGrid);
+    this.colorField(primaryGrid, "Body", "colors.body", "#F5F5F0");
+    this.colorField(primaryGrid, "Collar / trim", "colors.collar", "#1B2A4A");
+
+    const trimDetails = element("details", "trim-colors-details");
+    const trimSummary = element("summary", "trim-colors-summary");
+    trimSummary.append(element("span", "section-label", "More trim colors"));
+    const dots = element("span", "color-dots");
+    const trimDefs = [
+      ["Placket", "placket", "#1B2A4A"],
+      ["Cuffs", "cuffs", "#1B2A4A"],
+      ["Buttons", "buttons", "#FFFFFF"],
+    ] as const;
+    const dotEls = trimDefs.map(([label]) => {
+      const dot = element("span", "color-dot");
+      dot.title = label;
+      dots.append(dot);
+      return dot;
+    });
+    trimSummary.append(dots);
+    const trimGrid = element("div", "shirt-color-grid trim-color-grid");
+    trimDetails.append(trimSummary, trimGrid);
+    content.append(trimDetails);
+
+    for (const [label, key, fallback] of trimDefs) {
+      this.colorField(trimGrid, label, `colors.${key}`, fallback);
+      if (key === "cuffs") {
+        const cuffField = trimGrid.lastElementChild as HTMLElement;
+        cuffField.append(element("p", "field-help cuff-note", "Saved in YAML & export. This model has no separate cuff material to preview it."));
+      }
+    }
+
+    this.bindings.push({ sync: (config) => {
+      trimDefs.forEach(([, key, fallback], index) => {
+        const val = String(getValue(config, `colors.${key}`, fallback));
+        dotEls[index].style.backgroundColor = normalizedHex(/^#([\da-f]{3}|[\da-f]{6}|[\da-f]{8})$/i.test(val) ? val : fallback);
+      });
+    } });
   }
 
   private buildPlacements(): void {
-    const section = this.section("Artwork & lettering");
+    const { content } = this.section("Artwork & lettering");
+    const zoneHeader = element("div", "zone-header");
     const label = element("label", "field-label", "Choose an area");
     label.htmlFor = "placement-zone";
+    const zoneHint = element("span", "zone-req-note", "All 4 areas required");
+    zoneHeader.append(label, zoneHint);
     const select = element("select", "design-input zone-select");
     select.id = label.htmlFor;
     const zones = [
       ["front_left_chest", "Front · left chest", "front"], ["back", "Back", "back"],
       ["left_sleeve", "Left sleeve", "left"], ["right_sleeve", "Right sleeve", "right"],
     ] as const;
+
+    const statusBar = element("div", "zone-status-bar");
+    for (const [key, title] of zones) {
+      const pill = element("span", "zone-status-pill");
+      pill.hidden = true;
+      pill.title = `${title} validation status`;
+      this.zoneStatusEls.set(key, pill);
+    }
+
     const panels: HTMLElement[] = [];
-    section.append(label, select);
+    content.append(zoneHeader, select, statusBar);
+    const syncSelectedPill = (): void => {
+      statusBar.replaceChildren();
+      const pill = this.zoneStatusEls.get(select.value);
+      if (pill) statusBar.append(pill);
+    };
+    select.addEventListener("change", syncSelectedPill);
+
     for (const [key, title, camera] of zones) {
       select.add(new Option(title, key));
       const panel = element("div", "zone-fields");
@@ -393,7 +515,7 @@ export class VisualEditor {
       panel.hidden = key !== "front_left_chest";
       panel.setAttribute("role", "group");
       panel.setAttribute("aria-label", title);
-      section.append(panel);
+      content.append(panel);
       panels.push(panel);
       const path = `placements.${key}`;
       if (key === "front_left_chest") {
@@ -407,18 +529,23 @@ export class VisualEditor {
         this.colorField(textFields, "Text color", `${path}.color`, "#1B2A4A");
         this.bindings.push({ sync: () => { textFields.hidden = type.value === "image"; } });
       } else if (key === "back") {
-        for (const [field, title, size, font] of [
+        for (const [field, fieldTitle, size, font] of [
           ["department_text", "Department name", 67, "Montserrat, sans-serif"],
           ["program_text", "Program & majors", 26, "Inter, sans-serif"],
         ] as const) {
-          panel.append(element("h4", "control-subheading", title));
-          this.textField(panel, "Text", `${path}.${field}.text`);
-          this.selectField(panel, "Font", `${path}.${field}.font`, FONT_OPTIONS, font);
-          this.numberField(panel, "Text size (px)", `${path}.${field}.size`, size, 1, 500, "any");
-          this.colorField(panel, "Text color", `${path}.${field}.color`, "#1B2A4A");
-          this.offsets(panel, `${path}.${field}`);
+          const card = element("div", "control-card");
+          card.append(element("h4", "card-subheading", fieldTitle));
+          this.textField(card, "Text", `${path}.${field}.text`);
+          this.selectField(card, "Font", `${path}.${field}.font`, FONT_OPTIONS, font);
+          this.numberField(card, "Text size (px)", `${path}.${field}.size`, size, 1, 500, "any");
+          this.colorField(card, "Text color", `${path}.${field}.color`, "#1B2A4A");
+          this.offsets(card, `${path}.${field}`, field === "program_text");
+          panel.append(card);
         }
-        this.assetField(panel, path);
+        const graphicCard = element("div", "control-card");
+        graphicCard.append(element("h4", "card-subheading", "Back graphic (optional)"));
+        this.assetField(graphicCard, path);
+        panel.append(graphicCard);
       } else {
         this.textField(panel, "Generation", `${path}.generation`);
         this.textField(panel, "Major abbreviation", `${path}.major`);
@@ -426,11 +553,16 @@ export class VisualEditor {
         this.colorField(panel, "Text color", `${path}.color`, "#1B2A4A");
         this.assetField(panel, path);
       }
-      this.transformFields(panel, path);
+      this.transformFields(
+        panel,
+        path,
+        key === "back" ? "Moves all back text and artwork together." : undefined,
+      );
       select.addEventListener("change", () => {
         if (select.value === key) this.onCamera(camera);
       });
     }
+    syncSelectedPill();
     select.addEventListener("change", () => {
       for (const panel of panels) panel.hidden = panel.dataset.zone !== select.value;
     });

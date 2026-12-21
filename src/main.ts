@@ -21,6 +21,8 @@ const loadingText = document.getElementById("loading-text") as HTMLElement;
 const modelInfoEl = document.getElementById("model-info") as HTMLElement;
 const yamlEditor = document.getElementById("yaml-editor") as HTMLTextAreaElement;
 const assetListEl = document.getElementById("asset-list") as HTMLUListElement;
+const assetsCountEl = document.getElementById("assets-count") as HTMLElement;
+const validationDrawerEl = document.getElementById("validation-drawer") as HTMLDetailsElement;
 const validationTitleEl = document.getElementById("validation-title") as HTMLElement;
 const validationListEl = document.getElementById("validation-list") as HTMLUListElement;
 
@@ -80,6 +82,7 @@ async function addAssetFromBlob(path: string, blob: Blob): Promise<void> {
 
 function renderAssetList(): void {
   visualEditor.updateAssets(assets);
+  assetsCountEl.textContent = `(${assets.size})`;
   assetListEl.innerHTML = "";
   if (assets.size === 0) {
     const li = document.createElement("li");
@@ -116,6 +119,11 @@ function renderValidationIssues(issues: ValidationIssue[]): void {
   validationListEl.innerHTML = "";
   const errors = issues.filter((i) => i.level === "error").length;
   const warnings = issues.filter((i) => i.level === "warning").length;
+  visualEditor.updateZoneIssues(issues);
+
+  validationDrawerEl.classList.toggle("has-errors", errors > 0);
+  validationDrawerEl.classList.toggle("has-warnings", errors === 0 && warnings > 0);
+  validationDrawerEl.classList.toggle("is-ok", errors === 0 && warnings === 0);
 
   if (issues.length === 0) {
     validationTitleEl.textContent = "Validation — All Checks Passed";
@@ -127,6 +135,7 @@ function renderValidationIssues(issues: ValidationIssue[]): void {
   }
 
   validationTitleEl.textContent = `Validation — ${errors} error(s), ${warnings} warning(s)`;
+  if (errors > 0) validationDrawerEl.open = true;
   for (const issue of issues) {
     const li = document.createElement("li");
     li.className = `issue issue-${issue.level}`;
@@ -273,6 +282,19 @@ function wireUI(): void {
       selectTab(tabs[next]);
       tabs[next].focus();
     });
+  });
+
+  // Jump from visual editor error banner directly to shirt.yaml tab
+  document.getElementById("btn-goto-yaml")?.addEventListener("click", () => {
+    const yamlTab = document.getElementById("tab-yaml") as HTMLButtonElement | null;
+    if (!yamlTab) return;
+    selectTab(yamlTab);
+    yamlEditor.focus();
+  });
+
+  // Prevent clicking "+ Add Image" inside the Loaded Assets summary from toggling the drawer
+  document.querySelector(".assets-panel .file-btn-inline")?.addEventListener("click", (event) => {
+    event.stopPropagation();
   });
 
   // Camera presets
