@@ -5,7 +5,7 @@ A YAML-driven 3D polo shirt configurator built for the **International Programme
 
 - **Deadline:** January 31, 2027
 - **Repository:** `https://github.com/monouk-prog/IES_Shirt_Configurator.git`
-- **3D Model:** `public/models/polo_shirt.glb` (external glTF 2.0 binary, ~7.6 MB)
+- **3D Model:** `public/models/polo_shirt.glb` (external glTF 2.0 binary, ~8.3 MB)
 
 ---
 
@@ -15,23 +15,26 @@ A YAML-driven 3D polo shirt configurator built for the **International Programme
 - **Config Parsing & Validation:** `js-yaml` + schema/competition-rule validator (`resolveAsset()` supports exact paths, `assets/<name>`, and basename fallback)
 - **Bundling / Packaging:** `jszip` for importing & exporting config + asset ZIPs and generating the example template ZIP
 - **Placement Engine:** Raycasted 3D `DecalGeometry` (`src/scene/decalManager.ts`) projecting per-zone transparent 2D canvases directly onto `FABRIC_1_FRONT_1119` so logos and text never repeat or flip despite the GLB's tiling UV map
+- **Fonts & Testing:** `@fontsource/inter` and `@fontsource/montserrat` bundled locally for consistent 2D canvas rendering; Playwright E2E tests (`npm run test:e2e`)
 - **Bundled Default Asset:** `src/assets/Institute_of_Technology_of_Cambodia_logo.png` (ES-imported via Vite so it always loads in dev and production builds and appears in **Loaded Assets**)
 
 ---
 
-## 3. 3D Model (`polo_shirt.glb`)
-Inspected glTF v2 structure (`7,941,464` bytes, root node `Polo Shirt_1`, no Draco/KTX2 extensions):
+## 3. 3D Model (`public/models/polo_shirt.glb`)
+Inspected Blender-exported glTF v2 structure (`~8.3 MB`, no Draco/KTX2 extensions):
 
-| Mesh / Node | Material | Verts / Tris | Texture / Attributes | Notes |
+| Mesh / Node | Material | Verts | Texture / Attributes | Notes |
 |---|---|---|---|---|
-| `Object_0` (`Object_4`) | `FABRIC_1_FRONT_1119` | 63,038 / 123,484 | `baseColorTexture` (img 0), `TEXCOORD_0`, `TEXCOORD_1`, `NORMAL`, `TANGENT` | Main polo fabric (torso, sleeves, collar/cuffs UV). |
-| `Object_1` (`Object_5`) | `hard_FRONT_1193789` | 6,542 / 12,160 | No `baseColorTexture`, `TEXCOORD_0`, `NORMAL`, `TANGENT` | Trim / hard parts spanning full width. |
-| `Object_2` (`Object_6`) | `Material1299032` | 5,127 / 8,292 | No `baseColorTexture`, `TEXCOORD_0`, `NORMAL` | Small center detail (likely buttons/stitching near placket). |
-| `Object_3` (`Object_7`) | `PT_FABRIC_FRONT_1104` | 200 / 222 | `baseColorTexture` (img 3), `TEXCOORD_0`, `NORMAL` | Small center patch (likely placket/neck label). |
+| `Object_0.002` | `FABRIC_1_FRONT_1119.005` | 63,041 | `baseColorTexture` (`cotton_jersey_anisotropy_rotation_4k`), `normalTexture` (`Image_1.003`), `TEXCOORD_0`, `TEXCOORD_1` | Main polo fabric (torso, sleeves, collar/cuffs UV). |
+| `Object_1.002` | `hard_FRONT_1193789.003` | 6,542 | No `baseColorTexture`, `normalTexture` (`Image_2.003`), `TEXCOORD_0` | Trim / hard parts (mapped to `colors.collar`). |
+| `Object_2.002` | `FABRIC_1_FRONT_1119.006` | 5,127 | `baseColorTexture` (`Image_0.003`), `normalTexture` (`Image_1.003`), `TEXCOORD_0` | Small center detail (buttons/stitching; mapped to `colors.buttons`). |
+| `Object_3.002` | `PT_FABRIC_FRONT_1104.003` | 200 | `baseColorTexture` (`Image_3.003`), `TEXCOORD_0` | Small center patch (placket/neck label; mapped to `colors.placket`). |
 
-> **Implementation note:** `FABRIC_1_FRONT_1119` uses a tiling fabric-weave UV map (`u ∈ [-1.150, 1.108]`, `v ∈ [-1.241, 0.945]`, `RepeatWrapping`) where panels overlap. To avoid repeating/flipped artwork without modifying the GLB in Blender, placements are projected directly onto the normalized 3D mesh using `DecalGeometry` + `Raycaster`. The loader preserves the original weave map and tints the mesh by `colors.body`.
->
-> Calibrated projection origins/scales/rotations live in `ZONE_SPECS` inside `src/scene/decalManager.ts` (derived from `Class_A_shirt_bundle.zip`), so default YAML values stay at `offset: { x: 0, y: 0 }`, `scale: 1.0`, `rotation: 0`. A **Bounds Debug** toggle in the camera bar shows dashed red projection borders and raycast hit points.
+> **Implementation notes:**
+> - **Prefix matching:** `src/scene/poloModel.ts` matches material names by prefix (e.g. `FABRIC_1_FRONT_1119*`, `hard_FRONT_1193789*`, `PT_FABRIC_FRONT_1104*`, `Material1299032*`) and selects the largest `FABRIC_1_FRONT_1119*` mesh as the main body so Blender export suffixes (`.002`, `.004`, `.005`, etc.) do not break bindings.
+> - **Tiling UVs & decals:** `FABRIC_1_FRONT_1119*` uses a tiling fabric-weave UV map where panels overlap. To avoid repeating/flipped artwork without modifying the GLB, placements are projected directly onto the normalized 3D mesh using `DecalGeometry` + `Raycaster`.
+> - **Calibrated defaults:** Projection origins, scales, and rotations live in `ZONE_SPECS` inside `src/scene/decalManager.ts` (derived from `Class_A_shirt_bundle.zip`), so default YAML values stay at `offset: { x: 0, y: 0 }`, `scale: 1.0`, `rotation: 0`. A **Bounds Debug** toggle in the camera bar shows dashed red projection borders and raycast hit points.
+> - **Texture workaround & Blender guidelines:** Because the current `FABRIC_1_FRONT_1119.005` material has `cotton_jersey_anisotropy_rotation_4k` (a dark scalar data map) plugged into `Base Color`, `src/scene/poloModel.ts` temporarily disposes and clears `bodyEntry.mat.map` (`null`) while preserving `normalMap` so `colors.body` renders at its true brightness. Future Blender exports should connect a bright neutral cotton albedo/diffuse map (`sRGB`) — or leave `Base Color` empty — and keep embedded textures at 1K–2K. See `README.md` (**Updating the 3D model textures**) for steps.
 
 ---
 
