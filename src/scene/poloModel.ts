@@ -44,6 +44,7 @@ export async function loadPoloModel(
   root.add(model);
 
   const materials = new Map<string, THREE.MeshStandardMaterial>();
+  const meshEntries: Array<{ mesh: THREE.Mesh; mat: THREE.MeshStandardMaterial; name: string; verts: number }> = [];
   const bodyMeshes: THREE.Mesh[] = [];
   const meshSummary: string[] = [];
   let originalFabricImage: CanvasImageSource | null = null;
@@ -63,14 +64,7 @@ export async function loadPoloModel(
 
       const verts = mesh.geometry.attributes.position?.count ?? 0;
       meshSummary.push(`${name} (${verts.toLocaleString()} verts)`);
-
-      // Capture the original main fabric texture image for subtle grain blending
-      if (name === "FABRIC_1_FRONT_1119") {
-        bodyMeshes.push(mesh);
-        if (stdMat.map?.image) {
-          originalFabricImage = stdMat.map.image as CanvasImageSource;
-        }
-      }
+      meshEntries.push({ mesh, mat: stdMat, name, verts });
 
       // Soft matte fabric feel
       stdMat.roughness = Math.max(stdMat.roughness, 0.78);
@@ -78,38 +72,61 @@ export async function loadPoloModel(
     }
   });
 
+  // Find material slots by prefix so Blender suffixes (.002, .004, etc.) keep working
+  const findMatByPrefix = (prefix: string): THREE.MeshStandardMaterial | undefined => {
+    const exact = materials.get(prefix);
+    if (exact) return exact;
+    for (const [name, mat] of materials.entries()) {
+      if (name.startsWith(prefix)) return mat;
+    }
+    return undefined;
+  };
+
+  // Pick the largest FABRIC_1_FRONT_1119* mesh as the main shirt body for decals
+  const fabricEntries = meshEntries
+    .filter((e) => e.name.startsWith("FABRIC_1_FRONT_1119"))
+    .sort((a, b) => b.verts - a.verts);
+  const bodyEntry = fabricEntries[0];
+  const detailMat =
+    findMatByPrefix("Material1299032") ??
+    (fabricEntries.length > 1 ? fabricEntries[1].mat : undefined);
+
+  if (bodyEntry) {
+    bodyMeshes.push(bodyEntry.mesh);
+    if (bodyEntry.mat.map?.image) {
+      originalFabricImage = bodyEntry.mat.map.image as CanvasImageSource;
+    }
+  }
+
   const applyColors = (colors: ShirtConfig["colors"]): void => {
     // Hard trim / piping
-    const trimMat = materials.get("hard_FRONT_1193789");
+    const trimMat = findMatByPrefix("hard_FRONT_1193789");
     if (trimMat && colors.collar) {
       trimMat.color.set(colors.collar);
     }
 
     // Buttons / stitching near placket
-    const detailMat = materials.get("Material1299032");
     if (detailMat && colors.buttons) {
       detailMat.color.set(colors.buttons);
     }
 
     // Small placket/neck patch
-    const patchMat = materials.get("PT_FABRIC_FRONT_1104");
+    const patchMat = findMatByPrefix("PT_FABRIC_FRONT_1104");
     if (patchMat && colors.placket) {
       patchMat.color.set(colors.placket);
     }
 
     // Main fabric keeps the original weave map tinted by body color
-    const bodyMat = materials.get("FABRIC_1_FRONT_1119");
-    if (bodyMat && colors.body) {
-      bodyMat.color.set(colors.body);
+    if (bodyEntry && colors.body) {
+      bodyEntry.mat.color.set(colors.body);
     }
   };
 
   const bindCompositorTexture = (compositor: ShirtTextureCompositor): void => {
-    const bodyMat = materials.get("FABRIC_1_FRONT_1119");
-    if (!bodyMat) return;
+    if (!bodyEntry) return;
     compositor.setBaseImage(originalFabricImage);
-    bodyMat.map = compositor.texture;
-    bodyMat.needsUpdate = true;
+    bodyEntry.mat.map = compositor.texture;
+    bodyEntry.mat.needsUpdate = true;
   };
 
   const dispose = (): void => {
