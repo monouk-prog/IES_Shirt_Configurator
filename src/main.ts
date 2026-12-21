@@ -5,6 +5,7 @@ import { exportProjectBundleZip, exportVotingMockupPng } from "./scene/exporter"
 import { ShirtDecalManager } from "./scene/decalManager";
 import { loadPoloModel, type PoloModelHandle } from "./scene/poloModel";
 import { StudioScene, type CameraPreset } from "./scene/studio";
+import defaultLogoUrl from "./assets/Institute_of_Technology_of_Cambodia_logo.png";
 import "./style.css";
 
 const viewportEl = document.getElementById("viewport") as HTMLElement;
@@ -126,17 +127,16 @@ function applyYaml(): void {
 }
 
 const DEFAULT_LOGO_PATH = "assets/Institute_of_Technology_of_Cambodia_logo.png";
-const DEFAULT_LOGO_URL = "./template/assets/Institute_of_Technology_of_Cambodia_logo.png";
 
 async function ensureDefaultLogoLoaded(): Promise<void> {
   if (assets.has(DEFAULT_LOGO_PATH)) return;
   try {
-    const logoRes = await fetch(DEFAULT_LOGO_URL);
+    const logoRes = await fetch(defaultLogoUrl);
     if (logoRes.ok) {
       const logoBlob = await logoRes.blob();
       await addAssetFromBlob(DEFAULT_LOGO_PATH, logoBlob);
     } else {
-      console.warn(`Default logo fetch failed (${logoRes.status}): ${DEFAULT_LOGO_URL}`);
+      console.warn(`Default logo fetch failed (${logoRes.status}): ${defaultLogoUrl}`);
     }
   } catch (err) {
     console.warn("Could not load default logo:", err);
