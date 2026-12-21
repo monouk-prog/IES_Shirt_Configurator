@@ -93,8 +93,13 @@ export async function loadPoloModel(
 
   if (bodyEntry) {
     bodyMeshes.push(bodyEntry.mesh);
-    if (bodyEntry.mat.map?.image) {
-      originalFabricImage = bodyEntry.mat.map.image as CanvasImageSource;
+    if (bodyEntry.mat.map) {
+      originalFabricImage = bodyEntry.mat.map.image as CanvasImageSource | null;
+      // Drop dark/tinted baseColor map so colors.body renders at exact brightness
+      // while preserving normalMap for the fabric weave detail.
+      bodyEntry.mat.map.dispose();
+      bodyEntry.mat.map = null;
+      bodyEntry.mat.needsUpdate = true;
     }
   }
 

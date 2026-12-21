@@ -62,3 +62,33 @@ npm.cmd run test:e2e
 ```
 
 The tests build the app, start their own preview server on port 5174, and cover controls, YAML synchronization, imported/exported bundles, invalid configuration, and mobile layout.
+
+## Updating the 3D model textures
+
+The app loads `public/models/polo_shirt.glb`. When editing and re-exporting the model from Blender, make sure you save the exported file to **`public/models/polo_shirt.glb`** (replacing the root `polo_shirt.glb` alone will not change what the app renders).
+
+### What textures to use (and what to avoid)
+
+| Blender / PBR Slot | Color Space | What to plug in |
+|---|---|---|
+| **Base Color** (Albedo / Diffuse) | `sRGB` | A **bright, neutral white/light cotton weave** photo — or leave it **unconnected / pure white** so `colors.body` in `shirt.yaml` controls the exact shirt color. |
+| **Normal** | `Non-Color` | A **tangent-space normal map** (purple/blue) for the knit/cotton fabric weave depth. |
+| **Roughness** *(optional)* | `Non-Color` | A matte fabric roughness map (values ~`0.75–0.90`). Keep `Metallic` at `0`. |
+
+> **Avoid:** Do **not** plug data/utility maps such as `anisotropy_rotation`, `roughness`, `metallic`, or `AO` into **Base Color**. They are dark grayscale scalar maps, and Three.js multiplies `colors.body` by the Base Color texture — which makes the shirt appear much darker than the selected color.
+
+### How to swap textures in Blender and export
+
+1. Open the polo model in Blender and go to the **Shading** workspace.
+2. Select the main shirt body material (`FABRIC_1_FRONT_1119*`).
+3. Verify its **Principled BSDF** connections:
+   - Disconnect any non-color map (like `cotton_jersey_anisotropy_rotation_*`) from **Base Color**.
+   - Either leave **Base Color** empty/white, or connect a **light/neutral albedo (diffuse) cotton texture** (`sRGB`).
+   - Connect your **cotton normal map** (`Non-Color`) through a **Normal Map** node into **Normal**.
+   - Set **Metallic** to `0` and **Roughness** around `0.8`.
+4. Downsize embedded textures to **1K–2K** (avoid 4K PNGs) so the exported `.glb` stays fast to load on the web (~5–10 MB).
+5. Export via **File → Export → glTF 2.0 (`.glb`)** directly to `public/models/polo_shirt.glb`.
+
+### Note on the current code workaround
+
+Because the current `public/models/polo_shirt.glb` still has `cotton_jersey_anisotropy_rotation_4k` connected to `Base Color`, [src/scene/poloModel.ts](src/scene/poloModel.ts) temporarily disposes and clears `bodyEntry.mat.map` while keeping `normalMap` so `colors.body` renders at its true brightness. Once you re-export with a proper albedo/diffuse map, you can remove those lines in `src/scene/poloModel.ts` to re-enable the fabric base color map.
