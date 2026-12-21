@@ -12,6 +12,7 @@ interface ZoneRaySpec {
   baseWidth: number;
   baseHeight: number;
   depth: number;
+  baseRotationDeg: number;
   canvasW: number;
   canvasH: number;
 }
@@ -22,6 +23,9 @@ interface ZoneRaySpec {
  * Wearer's left = +X (viewer's right when facing front).
  * Wearer's right = -X (viewer's left when facing front).
  *
+ * Calibrated from Class_A_shirt_bundle.zip so default YAML values are offset { x: 0, y: 0 },
+ * scale: 1.0, rotation: 0.
+ *
  * YAML offset.{x, y} is in pixels (~100px = 0.1 world units) so students can nudge easily.
  */
 const ZONE_SPECS: Record<DecalZoneKey, ZoneRaySpec> = {
@@ -29,13 +33,14 @@ const ZONE_SPECS: Record<DecalZoneKey, ZoneRaySpec> = {
     originFn: (_box, size, center, ox, oy) =>
       new THREE.Vector3(
         center.x + size.x * 0.145 + ox,
-        center.y + size.y * 0.15 - oy,
+        center.y + size.y * 0.15 + 0.3 - oy,
         center.z + size.z * 2.5,
       ),
     dir: new THREE.Vector3(0, 0, -1),
     baseWidth: 0.23,
     baseHeight: 0.23,
     depth: 0.22,
+    baseRotationDeg: 0,
     canvasW: 1024,
     canvasH: 1024,
   },
@@ -43,13 +48,14 @@ const ZONE_SPECS: Record<DecalZoneKey, ZoneRaySpec> = {
     originFn: (_box, size, center, ox, oy) =>
       new THREE.Vector3(
         center.x - ox,
-        center.y + size.y * 0.12 - oy,
+        center.y + size.y * 0.12 + 0.18 - oy,
         center.z - size.z * 2.5,
       ),
     dir: new THREE.Vector3(0, 0, 1),
-    baseWidth: 0.72,
-    baseHeight: 0.54,
+    baseWidth: 0.78,
+    baseHeight: 0.56,
     depth: 0.28,
+    baseRotationDeg: 0,
     canvasW: 2048,
     canvasH: 1536,
   },
@@ -57,13 +63,14 @@ const ZONE_SPECS: Record<DecalZoneKey, ZoneRaySpec> = {
     originFn: (_box, size, center, ox, oy) =>
       new THREE.Vector3(
         center.x + size.x * 2.0,
-        center.y + size.y * 0.12 - oy,
-        center.z - ox,
+        center.y + size.y * 0.12 + 0.4 - oy,
+        center.z - 0.125 - ox,
       ),
     dir: new THREE.Vector3(-1, 0, 0),
-    baseWidth: 0.24,
-    baseHeight: 0.18,
+    baseWidth: 0.24 * 1.75,
+    baseHeight: 0.18 * 1.75,
     depth: 0.22,
+    baseRotationDeg: -1.5,
     canvasW: 1024,
     canvasH: 768,
   },
@@ -71,13 +78,14 @@ const ZONE_SPECS: Record<DecalZoneKey, ZoneRaySpec> = {
     originFn: (_box, size, center, ox, oy) =>
       new THREE.Vector3(
         center.x - size.x * 2.0,
-        center.y + size.y * 0.12 - oy,
-        center.z + ox,
+        center.y + size.y * 0.12 + 0.4 - oy,
+        center.z - 0.125 + ox,
       ),
     dir: new THREE.Vector3(1, 0, 0),
-    baseWidth: 0.24,
-    baseHeight: 0.18,
+    baseWidth: 0.24 * 1.75,
+    baseHeight: 0.18 * 1.75,
     depth: 0.22,
+    baseRotationDeg: 12.5,
     canvasW: 1024,
     canvasH: 768,
   },
@@ -202,7 +210,7 @@ export class ShirtDecalManager {
 
       if (b.department_text?.text?.trim()) {
         const t = b.department_text;
-        ctx.font = `800 ${Math.round((t.size ?? 48) * 2.5)}px ${t.font || "Montserrat, sans-serif"}`;
+        ctx.font = `800 ${Math.round((t.size ?? 67) * 2.5)}px ${t.font || "Montserrat, sans-serif"}`;
         ctx.fillStyle = t.color || "#1B2A4A";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
@@ -223,7 +231,7 @@ export class ShirtDecalManager {
         ctx.fillText(
           t.text,
           canvas.width / 2 + (t.offset?.x ?? 0) * 2,
-          canvas.height * 0.34 + (t.offset?.y ?? 0) * 2,
+          canvas.height * 0.34 + 128 + (t.offset?.y ?? 0) * 2,
         );
         hasContent = true;
       }
@@ -330,7 +338,7 @@ export class ShirtDecalManager {
     dummy.position.copy(hit.point);
     dummy.up.set(0, 1, 0);
     dummy.lookAt(hit.point.clone().add(normal));
-    dummy.rotateZ((rotationDeg * Math.PI) / 180);
+    dummy.rotateZ(((spec.baseRotationDeg + rotationDeg) * Math.PI) / 180);
 
     const decalSize = new THREE.Vector3(
       spec.baseWidth * scale,

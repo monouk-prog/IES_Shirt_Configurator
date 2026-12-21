@@ -38,7 +38,7 @@ placements:
       text: "International Programme"
       font: "Montserrat, sans-serif"
       color: "#1B2A4A"
-      size: 48
+      size: 67
       offset:
         x: 0
         y: 0
@@ -49,7 +49,7 @@ placements:
       size: 26
       offset:
         x: 0
-        y: 64
+        y: 0
     asset: null
 
   left_sleeve:

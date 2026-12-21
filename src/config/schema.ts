@@ -127,7 +127,7 @@ export const DEFAULT_CONFIG: ShirtConfig = {
         text: "International Programme",
         font: "Montserrat, sans-serif",
         color: "#1B2A4A",
-        size: 48,
+        size: 67,
         offset: { x: 0, y: 0 },
       },
       program_text: {
@@ -135,7 +135,7 @@ export const DEFAULT_CONFIG: ShirtConfig = {
         font: "Inter, sans-serif",
         color: "#334155",
         size: 26,
-        offset: { x: 0, y: 64 },
+        offset: { x: 0, y: 0 },
       },
       asset: null,
     },
