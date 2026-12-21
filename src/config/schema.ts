@@ -117,7 +117,7 @@ export const DEFAULT_CONFIG: ShirtConfig = {
   placements: {
     front_left_chest: {
       type: "image",
-      asset: "assets/university_logo.svg",
+      asset: "assets/Institute_of_Technology_of_Cambodia_logo.png",
       offset: { x: 0, y: 0 },
       scale: 1.0,
       rotation: 0,

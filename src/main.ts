@@ -129,7 +129,7 @@ async function loadDefaultTemplate(): Promise<void> {
   try {
     const [yamlRes, logoRes] = await Promise.all([
       fetch("./template/shirt.yaml"),
-      fetch("./template/assets/university_logo.svg"),
+      fetch("./template/assets/Institute_of_Technology_of_Cambodia_logo.png"),
     ]);
     if (yamlRes.ok) {
       defaultYamlText = await yamlRes.text();
@@ -137,7 +137,7 @@ async function loadDefaultTemplate(): Promise<void> {
     }
     if (logoRes.ok) {
       const logoBlob = await logoRes.blob();
-      await addAssetFromBlob("assets/university_logo.svg", logoBlob);
+      await addAssetFromBlob("assets/Institute_of_Technology_of_Cambodia_logo.png", logoBlob);
     }
   } catch (err) {
     console.warn("Could not load default template:", err);
@@ -241,8 +241,8 @@ function wireUI(): void {
   // Download Example Template ZIP
   document.getElementById("btn-download-template")?.addEventListener("click", async () => {
     const templateAssets = new Map<string, LoadedAsset>();
-    const logo = assets.get("assets/university_logo.svg");
-    if (logo) templateAssets.set("assets/university_logo.svg", logo);
+    const logo = assets.get("assets/Institute_of_Technology_of_Cambodia_logo.png");
+    if (logo) templateAssets.set("assets/Institute_of_Technology_of_Cambodia_logo.png", logo);
     await exportProjectBundleZip(
       defaultYamlText || yamlEditor.value,
       templateAssets,
