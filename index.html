@@ -16,23 +16,33 @@
           </div>
         </div>
         <div class="topbar-actions">
-          <button id="btn-download-template" class="btn btn-secondary" title="Download example shirt.yaml + assets ZIP">
-            Template ZIP
-          </button>
-          <label class="btn btn-secondary file-btn" title="Upload a folder or ZIP with shirt.yaml and assets">
-            Load Folder / ZIP
-            <input id="input-load-project" type="file" accept=".zip" />
-          </label>
-          <label class="btn btn-secondary file-btn" title="Upload an uncompressed project folder">
-            Open Folder
-            <input id="input-load-folder" type="file" webkitdirectory multiple />
-          </label>
-          <button id="btn-export-bundle" class="btn btn-secondary" title="Export current shirt.yaml and assets as ZIP">
-            Export Bundle
-          </button>
-          <button id="btn-export-mockup" class="btn btn-primary" title="Export 2x2 high-res voting mockup PNG">
-            Export Mockup PNG
-          </button>
+          <div class="topbar-group" role="group" aria-label="Import project">
+            <label class="btn btn-secondary file-btn" title="Open a shirt ZIP bundle containing shirt.yaml and assets">
+              Open ZIP
+              <input id="input-load-project" type="file" accept=".zip" />
+            </label>
+            <details id="project-menu" class="topbar-menu">
+              <summary class="btn btn-secondary topbar-menu-trigger">More ▾</summary>
+              <div class="topbar-menu-list">
+                <label class="topbar-menu-item file-btn" title="Open an uncompressed project folder">
+                  Open Folder
+                  <input id="input-load-folder" type="file" webkitdirectory multiple />
+                </label>
+                <button id="btn-download-template" type="button" class="topbar-menu-item" title="Download example shirt.yaml + assets ZIP">
+                  Template ZIP
+                </button>
+              </div>
+            </details>
+          </div>
+          <span class="topbar-divider" aria-hidden="true"></span>
+          <div class="topbar-group" role="group" aria-label="Export">
+            <button id="btn-export-bundle" class="btn btn-secondary" title="Export current shirt.yaml and assets as ZIP">
+              Export ZIP
+            </button>
+            <button id="btn-export-mockup" class="btn btn-primary" title="Export 2x2 high-res voting mockup PNG">
+              Export Mockup PNG
+            </button>
+          </div>
         </div>
       </header>
 

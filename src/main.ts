@@ -25,6 +25,8 @@ const assetsCountEl = document.getElementById("assets-count") as HTMLElement;
 const validationDrawerEl = document.getElementById("validation-drawer") as HTMLDetailsElement;
 const validationTitleEl = document.getElementById("validation-title") as HTMLElement;
 const validationListEl = document.getElementById("validation-list") as HTMLUListElement;
+const exportMockupBtn = document.getElementById("btn-export-mockup") as HTMLButtonElement;
+const projectMenuEl = document.getElementById("project-menu") as HTMLDetailsElement;
 
 const studio = new StudioScene(viewportEl);
 let decalManager: ShirtDecalManager | null = null;
@@ -124,6 +126,16 @@ function renderValidationIssues(issues: ValidationIssue[]): void {
   validationDrawerEl.classList.toggle("has-errors", errors > 0);
   validationDrawerEl.classList.toggle("has-warnings", errors === 0 && warnings > 0);
   validationDrawerEl.classList.toggle("is-ok", errors === 0 && warnings === 0);
+
+  exportMockupBtn.classList.toggle("has-errors", errors > 0);
+  exportMockupBtn.classList.toggle("has-warnings", errors === 0 && warnings > 0);
+  if (errors > 0) {
+    exportMockupBtn.title = `Export 2x2 voting mockup PNG (${errors} validation error(s), ${warnings} warning(s))`;
+  } else if (warnings > 0) {
+    exportMockupBtn.title = `Export 2x2 voting mockup PNG (${warnings} validation warning(s))`;
+  } else {
+    exportMockupBtn.title = "Export 2x2 high-res voting mockup PNG";
+  }
 
   if (issues.length === 0) {
     validationTitleEl.textContent = "Validation — All Checks Passed";
@@ -327,8 +339,16 @@ function wireUI(): void {
     applyYaml();
   });
 
+  // Close the topbar More menu when clicking outside
+  document.addEventListener("click", (event) => {
+    if (projectMenuEl.open && !projectMenuEl.contains(event.target as Node)) {
+      projectMenuEl.open = false;
+    }
+  });
+
   // Download Example Template ZIP
   document.getElementById("btn-download-template")?.addEventListener("click", async () => {
+    projectMenuEl.open = false;
     await ensureDefaultLogoLoaded();
     const templateAssets = new Map<string, LoadedAsset>();
     const logo = assets.get(DEFAULT_LOGO_PATH);
@@ -350,6 +370,7 @@ function wireUI(): void {
 
   // Open Folder
   document.getElementById("input-load-folder")?.addEventListener("change", async (e) => {
+    projectMenuEl.open = false;
     const files = (e.target as HTMLInputElement).files;
     if (!files || files.length === 0) return;
     await handleFolderUpload(files);
@@ -375,21 +396,29 @@ function wireUI(): void {
   });
 
   // Export 2×2 voting mockup PNG
-  document.getElementById("btn-export-mockup")?.addEventListener("click", async () => {
-    window.clearTimeout(debounceTimer);
-    window.clearTimeout(previewTimer);
-    applyYaml();
-    window.clearTimeout(previewTimer);
-    decalManager?.update(currentConfig, assets);
-    const prevDebug = placementDebug;
-    if (prevDebug) {
-      decalManager?.setShowDebug(false);
+  exportMockupBtn.addEventListener("click", async () => {
+    const originalText = exportMockupBtn.textContent;
+    exportMockupBtn.disabled = true;
+    exportMockupBtn.textContent = "Rendering…";
+    try {
+      window.clearTimeout(debounceTimer);
+      window.clearTimeout(previewTimer);
+      applyYaml();
+      window.clearTimeout(previewTimer);
       decalManager?.update(currentConfig, assets);
-    }
-    await exportVotingMockupPng(studio, currentConfig);
-    if (prevDebug) {
-      decalManager?.setShowDebug(true);
-      decalManager?.update(currentConfig, assets);
+      const prevDebug = placementDebug;
+      if (prevDebug) {
+        decalManager?.setShowDebug(false);
+        decalManager?.update(currentConfig, assets);
+      }
+      await exportVotingMockupPng(studio, currentConfig);
+      if (prevDebug) {
+        decalManager?.setShowDebug(true);
+        decalManager?.update(currentConfig, assets);
+      }
+    } finally {
+      exportMockupBtn.disabled = false;
+      exportMockupBtn.textContent = originalText;
     }
   });
 }
