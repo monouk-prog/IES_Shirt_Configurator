@@ -1,0 +1,22 @@
+{
+  "name": "ip-shirt-configurator",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "js-yaml": "^4.1.0",
+    "jszip": "^3.10.1",
+    "three": "^0.186.0"
+  },
+  "devDependencies": {
+    "@types/js-yaml": "^4.0.9",
+    "@types/three": "^0.186.0",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.0"
+  }
+}

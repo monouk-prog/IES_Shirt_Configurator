@@ -1,0 +1,77 @@
+meta:
+  class_name: "Class A"
+  design_name: "Classic Navy Trim"
+  authors:
+    - "Student Name"
+
+colors:
+  body: "#F5F5F0"
+  collar: "#1B2A4A"
+  placket: "#1B2A4A"
+  cuffs: "#1B2A4A"
+  buttons: "#FFFFFF"
+
+patterns:
+  collar_stripes:
+    enabled: false
+    colors:
+      - "#FFFFFF"
+    width: 6
+  cuff_stripes:
+    enabled: false
+    colors:
+      - "#FFFFFF"
+    width: 6
+
+placements:
+  front_left_chest:
+    type: "image"
+    asset: "assets/university_logo.svg"
+    offset:
+      x: 0
+      y: 0
+    scale: 1.0
+    rotation: 0
+
+  back:
+    department_text:
+      text: "International Programme"
+      font: "Montserrat, sans-serif"
+      color: "#1B2A4A"
+      size: 48
+      offset:
+        x: 0
+        y: 0
+    program_text:
+      text: "Computer Science • Business • Engineering"
+      font: "Inter, sans-serif"
+      color: "#334155"
+      size: 26
+      offset:
+        x: 0
+        y: 64
+    asset: null
+
+  left_sleeve:
+    generation: "Gen 1"
+    major: "CS"
+    font: "Montserrat, sans-serif"
+    color: "#1B2A4A"
+    asset: null
+    offset:
+      x: 0
+      y: 0
+    scale: 1.0
+    rotation: 0
+
+  right_sleeve:
+    generation: "Gen 1"
+    major: "CS"
+    font: "Montserrat, sans-serif"
+    color: "#1B2A4A"
+    asset: null
+    offset:
+      x: 0
+      y: 0
+    scale: 1.0
+    rotation: 0

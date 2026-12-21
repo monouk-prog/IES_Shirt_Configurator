@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>IP Shirt Configurator</title>
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-badge">IP</span>
+          <div>
+            <h1>Shirt Configurator</h1>
+            <p class="subtitle">International Programme Department Shirt Competition</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button id="btn-download-template" class="btn btn-secondary" title="Download example shirt.yaml + assets ZIP">
+            Template ZIP
+          </button>
+          <label class="btn btn-secondary file-btn" title="Upload a folder or ZIP with shirt.yaml and assets">
+            Load Folder / ZIP
+            <input id="input-load-project" type="file" accept=".zip" />
+          </label>
+          <label class="btn btn-secondary file-btn" title="Upload an uncompressed project folder">
+            Open Folder
+            <input id="input-load-folder" type="file" webkitdirectory multiple />
+          </label>
+          <button id="btn-export-bundle" class="btn btn-secondary" title="Export current shirt.yaml and assets as ZIP">
+            Export Bundle
+          </button>
+          <button id="btn-export-mockup" class="btn btn-primary" title="Export 2x2 high-res voting mockup PNG">
+            Export Mockup PNG
+          </button>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <section class="viewport-panel">
+          <div id="viewport" class="viewport"></div>
+          <div class="loading-overlay" id="loading-overlay">
+            <div class="spinner"></div>
+            <p id="loading-text">Loading polo shirt model…</p>
+          </div>
+          <div class="camera-bar">
+            <button class="cam-btn active" data-cam="front">Front</button>
+            <button class="cam-btn" data-cam="back">Back</button>
+            <button class="cam-btn" data-cam="left">Left Sleeve</button>
+            <button class="cam-btn" data-cam="right">Right Sleeve</button>
+            <span class="cam-divider"></span>
+            <button class="cam-btn" id="btn-toggle-uv" title="Overlay UV grid & placement zone boxes">
+              UV Debug
+            </button>
+          </div>
+          <div class="model-info" id="model-info"></div>
+        </section>
+
+        <aside class="sidebar">
+          <div class="sidebar-header">
+            <h2>shirt.yaml</h2>
+            <div class="sidebar-actions">
+              <button id="btn-reset-yaml" class="btn-link">Reset</button>
+            </div>
+          </div>
+
+          <div class="editor-wrap">
+            <textarea id="yaml-editor" spellcheck="false" aria-label="YAML configuration editor"></textarea>
+          </div>
+
+          <div class="assets-panel">
+            <div class="assets-header">
+              <h3>Loaded Assets</h3>
+              <label class="btn-link file-btn-inline">
+                + Add Image
+                <input id="input-add-asset" type="file" accept=".svg,.png,.jpg,.jpeg,.webp" multiple />
+              </label>
+            </div>
+            <ul id="asset-list" class="asset-list"></ul>
+          </div>
+
+          <div class="validation-panel">
+            <h3 id="validation-title">Validation</h3>
+            <ul id="validation-list" class="validation-list"></ul>
+          </div>
+        </aside>
+      </main>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
