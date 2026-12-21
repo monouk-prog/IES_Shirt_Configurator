@@ -4,17 +4,18 @@
 A YAML-driven 3D polo shirt configurator built for the **International Programme Department Shirt Design Competition**. It is a **shared static web tool** that all classes can use to load a declarative YAML config and artwork assets, preview their 3D polo shirt in real time, validate competition requirements, and export high-res voting mockups and config bundles.
 
 - **Deadline:** January 31, 2027
-- **Repository:** `ip-shirt-configurator`
-- **3D Model:** `polo_shirt.glb` (external glTF 2.0 binary, ~7.6 MB)
+- **Repository:** `https://github.com/monouk-prog/IES_Shirt_Configurator.git`
+- **3D Model:** `public/models/polo_shirt.glb` (external glTF 2.0 binary, ~7.6 MB)
 
 ---
 
 ## 2. Architecture & Tech Stack
 - **Build Tool & Language:** Vite + TypeScript (static web app, deployable to GitHub Pages / Vercel with zero install for students)
-- **3D Engine:** Three.js (`GLTFLoader`, `OrbitControls`)
-- **Config Parsing & Validation:** `js-yaml` + schema/competition-rule validator
+- **3D Engine:** Three.js r186 (`GLTFLoader`, `OrbitControls`, `DecalGeometry`, `RoomEnvironment`)
+- **Config Parsing & Validation:** `js-yaml` + schema/competition-rule validator (`resolveAsset()` supports exact paths, `assets/<name>`, and basename fallback)
 - **Bundling / Packaging:** `jszip` for importing & exporting config + asset ZIPs and generating the example template ZIP
-- **Canvas Compositor:** Offscreen HTML5 2D Canvas generating the shirt's diffuse/baseColor texture in real time from YAML colors, stripes, patterns, images/SVGs, and text
+- **Placement Engine:** Raycasted 3D `DecalGeometry` (`src/scene/decalManager.ts`) projecting per-zone transparent 2D canvases directly onto `FABRIC_1_FRONT_1119` so logos and text never repeat or flip despite the GLB's tiling UV map
+- **Bundled Default Asset:** `src/assets/Institute_of_Technology_of_Cambodia_logo.png` (ES-imported via Vite so it always loads in dev and production builds and appears in **Loaded Assets**)
 
 ---
 
@@ -28,7 +29,9 @@ Inspected glTF v2 structure (`7,941,464` bytes, root node `Polo Shirt_1`, no Dra
 | `Object_2` (`Object_6`) | `Material1299032` | 5,127 / 8,292 | No `baseColorTexture`, `TEXCOORD_0`, `NORMAL` | Small center detail (likely buttons/stitching near placket). |
 | `Object_3` (`Object_7`) | `PT_FABRIC_FRONT_1104` | 200 / 222 | `baseColorTexture` (img 3), `TEXCOORD_0`, `NORMAL` | Small center patch (likely placket/neck label). |
 
-> **Implementation note:** The loader will normalize the model's bounding box, scale, and center (coordinates are currently in cm with `Sketchfab_model` transform). A UV island overlay helper should be used during development to calibrate exact canvas coordinates for front left chest, back, left sleeve, right sleeve, collar, cuffs, and placket.
+> **Implementation note:** `FABRIC_1_FRONT_1119` uses a tiling fabric-weave UV map (`u ∈ [-1.150, 1.108]`, `v ∈ [-1.241, 0.945]`, `RepeatWrapping`) where panels overlap. To avoid repeating/flipped artwork without modifying the GLB in Blender, placements are projected directly onto the normalized 3D mesh using `DecalGeometry` + `Raycaster`. The loader preserves the original weave map and tints the mesh by `colors.body`.
+>
+> Calibrated projection origins/scales/rotations live in `ZONE_SPECS` inside `src/scene/decalManager.ts` (derived from `Class_A_shirt_bundle.zip`), so default YAML values stay at `offset: { x: 0, y: 0 }`, `scale: 1.0`, `rotation: 0`. A **Bounds Debug** toggle in the camera bar shows dashed red projection borders and raycast hit points.
 
 ---
 
@@ -47,8 +50,8 @@ Inspected glTF v2 structure (`7,941,464` bytes, root node `Polo Shirt_1`, no Dra
   - A placement extends outside its safe print bounds.
 
 ### 4.3 3D Studio Viewer
-- Clean **light studio backdrop** with soft three-point lighting and subtle fabric shading/grain.
-- Interactive `OrbitControls` plus preset camera buttons: **Front**, **Back**, **Left Sleeve**, **Right Sleeve**.
+- Clean **light studio backdrop** with soft three-point lighting, `RoomEnvironment` PBR IBL (`PMREMGenerator`), `PCFShadowMap`, and `THREE.Timer` + `setAnimationLoop`.
+- Interactive `OrbitControls` plus preset camera buttons aligned with wearer orientation: **Front**, **Back**, **Left Sleeve** (`+X`), **Right Sleeve** (`-X`), and **Bounds Debug**.
 
 ### 4.4 Export
 1. **Voting Mockup (`1_Mockup_For_Voting.png`):** High-res **2×2 grid** showing Front, Back, Left Sleeve, and Right Sleeve with a header containing the class/design name and color swatches.
@@ -84,7 +87,7 @@ patterns:
 placements:
   front_left_chest:
     type: image # image | text | both
-    asset: "assets/university_logo.svg"
+    asset: "assets/Institute_of_Technology_of_Cambodia_logo.png"
     offset: { x: 0, y: 0 }
     scale: 1.0
     rotation: 0
@@ -92,16 +95,16 @@ placements:
   back:
     department_text:
       text: "International Programme"
-      font: "Montserrat"
+      font: "Montserrat, sans-serif"
       color: "#1B2A4A"
-      size: 42
+      size: 67
       offset: { x: 0, y: 0 }
     program_text:
       text: "Computer Science • Business • Engineering"
-      font: "Inter"
+      font: "Inter, sans-serif"
       color: "#334155"
-      size: 24
-      offset: { x: 0, y: 60 }
+      size: 26
+      offset: { x: 0, y: 0 }
     asset: null # optional back graphic
 
   left_sleeve:
