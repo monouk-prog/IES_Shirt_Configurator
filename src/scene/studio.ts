@@ -10,8 +10,8 @@ export const CAMERA_PRESETS: Record<
 > = {
   front: { position: [0, 0.15, 3.1], target: [0, 0.05, 0], label: "Front" },
   back: { position: [0, 0.15, -3.1], target: [0, 0.05, 0], label: "Back" },
-  left: { position: [-3.0, 0.25, 0.2], target: [0, 0.1, 0], label: "Left Sleeve" },
-  right: { position: [3.0, 0.25, 0.2], target: [0, 0.1, 0], label: "Right Sleeve" },
+  left: { position: [3.0, 0.25, 0.2], target: [0, 0.1, 0], label: "Left Sleeve" },
+  right: { position: [-3.0, 0.25, 0.2], target: [0, 0.1, 0], label: "Right Sleeve" },
 };
 
 export class StudioScene {

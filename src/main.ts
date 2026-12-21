@@ -2,9 +2,9 @@ import JSZip from "jszip";
 import { DEFAULT_CONFIG, type LoadedAsset, type ShirtConfig, type ValidationIssue } from "./config/schema";
 import { normalizeAssetPath, parseAndValidateYaml } from "./config/validator";
 import { exportProjectBundleZip, exportVotingMockupPng } from "./scene/exporter";
+import { ShirtDecalManager } from "./scene/decalManager";
 import { loadPoloModel, type PoloModelHandle } from "./scene/poloModel";
 import { StudioScene, type CameraPreset } from "./scene/studio";
-import { ShirtTextureCompositor } from "./texture/compositor";
 import "./style.css";
 
 const viewportEl = document.getElementById("viewport") as HTMLElement;
@@ -17,13 +17,11 @@ const validationTitleEl = document.getElementById("validation-title") as HTMLEle
 const validationListEl = document.getElementById("validation-list") as HTMLUListElement;
 
 const studio = new StudioScene(viewportEl);
-const compositor = new ShirtTextureCompositor();
-compositor.setMaxAnisotropy(studio.renderer.capabilities.getMaxAnisotropy());
-
+let decalManager: ShirtDecalManager | null = null;
 let poloModel: PoloModelHandle | null = null;
 let currentConfig: ShirtConfig = DEFAULT_CONFIG;
 let defaultYamlText = "";
-let uvDebug = false;
+let placementDebug = false;
 const assets = new Map<string, LoadedAsset>();
 
 function loadImageFromBlob(blob: Blob): Promise<{ url: string; image: HTMLImageElement }> {
@@ -124,7 +122,7 @@ function applyYaml(): void {
 
   currentConfig = config;
   poloModel?.applyColors(config.colors);
-  compositor.render(config, assets, { uvDebug });
+  decalManager?.update(config, assets);
 }
 
 async function loadDefaultTemplate(): Promise<void> {
@@ -221,12 +219,15 @@ function wireUI(): void {
     });
   });
 
-  // UV Debug toggle
+  // Placement Debug toggle
   const uvBtn = document.getElementById("btn-toggle-uv") as HTMLButtonElement;
+  uvBtn.textContent = "Bounds Debug";
+  uvBtn.title = "Show decal projection bounds & raycast hit points";
   uvBtn.addEventListener("click", () => {
-    uvDebug = !uvDebug;
-    uvBtn.classList.toggle("active", uvDebug);
-    compositor.render(currentConfig, assets, { uvDebug });
+    placementDebug = !placementDebug;
+    uvBtn.classList.toggle("active", placementDebug);
+    decalManager?.setShowDebug(placementDebug);
+    decalManager?.update(currentConfig, assets);
   });
 
   // Reset YAML
@@ -285,13 +286,15 @@ function wireUI(): void {
 
   // Export 2×2 voting mockup PNG
   document.getElementById("btn-export-mockup")?.addEventListener("click", async () => {
-    const prevDebug = uvDebug;
+    const prevDebug = placementDebug;
     if (prevDebug) {
-      compositor.render(currentConfig, assets, { uvDebug: false });
+      decalManager?.setShowDebug(false);
+      decalManager?.update(currentConfig, assets);
     }
     await exportVotingMockupPng(studio, currentConfig);
     if (prevDebug) {
-      compositor.render(currentConfig, assets, { uvDebug: true });
+      decalManager?.setShowDebug(true);
+      decalManager?.update(currentConfig, assets);
     }
   });
 }
@@ -304,12 +307,18 @@ async function init(): Promise<void> {
     poloModel = await loadPoloModel("./models/polo_shirt.glb", (pct) => {
       loadingText.textContent = `Loading polo shirt model… ${pct}%`;
     });
-    poloModel.bindCompositorTexture(compositor);
     poloModel.applyColors(currentConfig.colors);
-    compositor.render(currentConfig, assets, { uvDebug });
     studio.scene.add(poloModel.root);
 
-    modelInfoEl.textContent = `Loaded polo_shirt.glb · ${poloModel.meshSummary.join(" | ")}`;
+    decalManager = new ShirtDecalManager(
+      poloModel.bodyMeshes,
+      studio.renderer.capabilities.getMaxAnisotropy(),
+    );
+    decalManager.setShowDebug(placementDebug);
+    decalManager.update(currentConfig, assets);
+    studio.scene.add(decalManager.group);
+
+    modelInfoEl.textContent = `DecalGeometry mode · polo_shirt.glb · ${poloModel.meshSummary.join(" | ")}`;
     loadingOverlay.classList.add("hidden");
   } catch (err) {
     console.error("Failed to load polo_shirt.glb:", err);
@@ -323,7 +332,7 @@ window.addEventListener("beforeunload", () => {
   for (const asset of assets.values()) {
     URL.revokeObjectURL(asset.url);
   }
-  compositor.dispose();
+  decalManager?.dispose();
   poloModel?.dispose();
   studio.dispose();
 });

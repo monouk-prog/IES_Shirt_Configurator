@@ -5,6 +5,7 @@ import type { ShirtTextureCompositor } from "../texture/compositor";
 
 export interface PoloModelHandle {
   root: THREE.Group;
+  bodyMeshes: THREE.Mesh[];
   materials: Map<string, THREE.MeshStandardMaterial>;
   originalFabricImage: CanvasImageSource | null;
   meshSummary: string[];
@@ -43,6 +44,7 @@ export async function loadPoloModel(
   root.add(model);
 
   const materials = new Map<string, THREE.MeshStandardMaterial>();
+  const bodyMeshes: THREE.Mesh[] = [];
   const meshSummary: string[] = [];
   let originalFabricImage: CanvasImageSource | null = null;
 
@@ -63,8 +65,11 @@ export async function loadPoloModel(
       meshSummary.push(`${name} (${verts.toLocaleString()} verts)`);
 
       // Capture the original main fabric texture image for subtle grain blending
-      if (name === "FABRIC_1_FRONT_1119" && stdMat.map?.image) {
-        originalFabricImage = stdMat.map.image as CanvasImageSource;
+      if (name === "FABRIC_1_FRONT_1119") {
+        bodyMeshes.push(mesh);
+        if (stdMat.map?.image) {
+          originalFabricImage = stdMat.map.image as CanvasImageSource;
+        }
       }
 
       // Soft matte fabric feel
@@ -92,10 +97,10 @@ export async function loadPoloModel(
       patchMat.color.set(colors.placket);
     }
 
-    // Main fabric keeps pure white multiplier so canvas texture colors stay exact
+    // Main fabric keeps the original weave map tinted by body color
     const bodyMat = materials.get("FABRIC_1_FRONT_1119");
-    if (bodyMat) {
-      bodyMat.color.set(0xffffff);
+    if (bodyMat && colors.body) {
+      bodyMat.color.set(colors.body);
     }
   };
 
@@ -128,6 +133,7 @@ export async function loadPoloModel(
 
   return {
     root,
+    bodyMeshes,
     materials,
     originalFabricImage,
     meshSummary,
