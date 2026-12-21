@@ -3,6 +3,63 @@ import type { LoadedAsset, ShirtConfig, ValidationIssue } from "./schema";
 
 const HEX_COLOR_RE = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 
+function validateStructure(document: Record<string, unknown>, issues: ValidationIssue[]): void {
+  const valueAt = (path: string): unknown => {
+    let value: unknown = document;
+    for (const key of path.split(".")) {
+      if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+      value = (value as Record<string, unknown>)[key];
+    }
+    return value;
+  };
+  const check = (path: string, type: "mapping" | "string" | "number" | "authors", nullable = false): void => {
+    const value = valueAt(path);
+    if (value === undefined || (nullable && value === null)) return;
+    let valid = false;
+    if (type === "mapping") valid = value !== null && typeof value === "object" && !Array.isArray(value);
+    else if (type === "number") valid = typeof value === "number" && Number.isFinite(value);
+    else if (type === "authors") valid = Array.isArray(value) && value.every((author) => typeof author === "string");
+    else valid = typeof value === "string";
+    if (!valid) issues.push({ level: "error", path, message: `Expected ${type === "authors" ? "a list of author names" : `a ${type}`}.` });
+  };
+
+  for (const section of ["meta", "colors", "placements", "patterns"]) check(section, "mapping");
+  for (const key of ["class_name", "design_name"]) check(`meta.${key}`, "string");
+  check("meta.authors", "authors");
+  for (const key of ["body", "collar", "placket", "cuffs", "buttons"]) check(`colors.${key}`, "string");
+
+  for (const zone of ["front_left_chest", "back", "left_sleeve", "right_sleeve"]) {
+    const path = `placements.${zone}`;
+    check(path, "mapping", true);
+    check(`${path}.asset`, "string", true);
+    for (const name of ["text", "font", "color", "generation", "major"]) check(`${path}.${name}`, "string");
+    check(`${path}.type`, "string");
+    const type = valueAt(`${path}.type`);
+    if (zone === "front_left_chest" && type !== undefined && !["image", "text", "both"].includes(String(type))) {
+      issues.push({ level: "error", path: `${path}.type`, message: "Choose image, text, or both." });
+    }
+    for (const number of ["scale", "rotation", "size"]) check(`${path}.${number}`, "number");
+    check(`${path}.offset`, "mapping", true);
+    check(`${path}.offset.x`, "number");
+    check(`${path}.offset.y`, "number");
+    for (const positive of ["scale", "size"]) {
+      const value = valueAt(`${path}.${positive}`);
+      if (typeof value === "number" && value <= 0) issues.push({ level: "error", path: `${path}.${positive}`, message: "Use a number greater than zero." });
+    }
+  }
+  for (const name of ["department_text", "program_text"]) {
+    const path = `placements.back.${name}`;
+    check(path, "mapping", true);
+    for (const key of ["text", "font", "color"]) check(`${path}.${key}`, "string");
+    check(`${path}.size`, "number");
+    const size = valueAt(`${path}.size`);
+    if (typeof size === "number" && size <= 0) issues.push({ level: "error", path: `${path}.size`, message: "Use a number greater than zero." });
+    check(`${path}.offset`, "mapping", true);
+    check(`${path}.offset.x`, "number");
+    check(`${path}.offset.y`, "number");
+  }
+}
+
 export function normalizeAssetPath(path: string): string {
   return path.replace(/\\/g, "/").replace(/^\.\//, "").trim();
 }
@@ -51,6 +108,9 @@ export function parseAndValidateYaml(
     });
     return { config: null, issues };
   }
+
+  validateStructure(parsed as Record<string, unknown>, issues);
+  if (issues.some((issue) => issue.level === "error")) return { config: null, issues };
 
   const raw = parsed as Partial<ShirtConfig>;
 
@@ -200,5 +260,5 @@ export function parseAndValidateYaml(
     }
   }
 
-  return { config: raw as ShirtConfig, issues };
+  return { config: issues.some((issue) => issue.level === "error") ? null : raw as ShirtConfig, issues };
 }

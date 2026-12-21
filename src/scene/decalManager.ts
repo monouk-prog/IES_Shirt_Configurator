@@ -27,13 +27,14 @@ interface ZoneRaySpec {
  * scale: 1.0, rotation: 0.
  *
  * YAML offset.{x, y} is in pixels (~100px = 0.1 world units) so students can nudge easily.
+ * Positive Y moves up; negative Y moves down.
  */
 const ZONE_SPECS: Record<DecalZoneKey, ZoneRaySpec> = {
   front_left_chest: {
     originFn: (_box, size, center, ox, oy) =>
       new THREE.Vector3(
         center.x + size.x * 0.145 + ox,
-        center.y + size.y * 0.15 + 0.3 - oy,
+        center.y + size.y * 0.15 + 0.3 + oy,
         center.z + size.z * 2.5,
       ),
     dir: new THREE.Vector3(0, 0, -1),
@@ -48,7 +49,7 @@ const ZONE_SPECS: Record<DecalZoneKey, ZoneRaySpec> = {
     originFn: (_box, size, center, ox, oy) =>
       new THREE.Vector3(
         center.x - ox,
-        center.y + size.y * 0.12 + 0.18 - oy,
+        center.y + size.y * 0.12 + 0.18 + oy,
         center.z - size.z * 2.5,
       ),
     dir: new THREE.Vector3(0, 0, 1),
@@ -63,7 +64,7 @@ const ZONE_SPECS: Record<DecalZoneKey, ZoneRaySpec> = {
     originFn: (_box, size, center, ox, oy) =>
       new THREE.Vector3(
         center.x + size.x * 2.0,
-        center.y + size.y * 0.12 + 0.4 - oy,
+        center.y + size.y * 0.12 + 0.4 + oy,
         center.z - 0.125 - ox,
       ),
     dir: new THREE.Vector3(-1, 0, 0),
@@ -78,7 +79,7 @@ const ZONE_SPECS: Record<DecalZoneKey, ZoneRaySpec> = {
     originFn: (_box, size, center, ox, oy) =>
       new THREE.Vector3(
         center.x - size.x * 2.0,
-        center.y + size.y * 0.12 + 0.4 - oy,
+        center.y + size.y * 0.12 + 0.4 + oy,
         center.z - 0.125 + ox,
       ),
     dir: new THREE.Vector3(1, 0, 0),
@@ -217,7 +218,7 @@ export class ShirtDecalManager {
         ctx.fillText(
           t.text,
           canvas.width / 2 + (t.offset?.x ?? 0) * 2,
-          canvas.height * 0.34 + (t.offset?.y ?? 0) * 2,
+          canvas.height * 0.34 - (t.offset?.y ?? 0) * 2,
         );
         hasContent = true;
       }
@@ -231,7 +232,7 @@ export class ShirtDecalManager {
         ctx.fillText(
           t.text,
           canvas.width / 2 + (t.offset?.x ?? 0) * 2,
-          canvas.height * 0.34 + 128 + (t.offset?.y ?? 0) * 2,
+          canvas.height * 0.34 + 128 - (t.offset?.y ?? 0) * 2,
         );
         hasContent = true;
       }

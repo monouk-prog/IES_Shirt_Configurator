@@ -58,13 +58,25 @@
 
         <aside class="sidebar">
           <div class="sidebar-header">
-            <h2>shirt.yaml</h2>
+            <h2>Design your shirt</h2>
             <div class="sidebar-actions">
-              <button id="btn-reset-yaml" class="btn-link">Reset</button>
+              <button id="btn-reset-yaml" class="btn-link">Reset design</button>
             </div>
           </div>
 
-          <div class="editor-wrap">
+          <div class="editor-tabs" role="tablist" aria-label="Design editor">
+            <button id="tab-design" role="tab" aria-selected="true" aria-controls="panel-design" class="editor-tab active">Visual editor</button>
+            <button id="tab-yaml" role="tab" aria-selected="false" aria-controls="panel-yaml" tabindex="-1" class="editor-tab">shirt.yaml</button>
+          </div>
+          <div id="panel-design" class="design-panel" role="tabpanel" aria-labelledby="tab-design">
+            <p class="editor-hint">Make a change and see it on your shirt. Your YAML updates automatically.</p>
+            <p id="visual-editor-status" class="editor-status" role="status" hidden></p>
+            <form id="design-form" autocomplete="off">
+              <fieldset id="design-fields" disabled></fieldset>
+            </form>
+          </div>
+          <div id="panel-yaml" class="editor-wrap" role="tabpanel" aria-labelledby="tab-yaml" hidden>
+            <label class="editor-hint" for="yaml-editor">Edit the configuration directly. Valid changes also update the visual editor.</label>
             <textarea id="yaml-editor" spellcheck="false" aria-label="YAML configuration editor"></textarea>
           </div>
 

@@ -42,6 +42,14 @@ Inspected glTF v2 structure (`7,941,464` bytes, root node `Polo Shirt_1`, no Dra
 - **Load Project:** Primary workflow is uploading a **folder or ZIP** containing `shirt.yaml` + referenced local artwork assets (`.svg`, `.png`, `.jpg`, `.webp`).
 - **Live YAML Editor:** Built-in editor pane for tweaking `shirt.yaml` in real time with instant 3D preview updates.
 
+### 4.1.1 Visual Editor
+- **Colors:** Pickers, hex inputs, and expandable hue/saturation/lightness sliders for shirt and text colors.
+- **Placements:** Per-zone X/Y position fields, scale, a draggable rotation dial, a rotation slider, and a degree input. Positive Y moves up; negative Y moves down. Back department and program lines have independent text offsets using the same direction. Selecting a zone switches the preview camera.
+- **Lettering:** Editable chest, department/program, and sleeve text with font selection. Inter and Montserrat are bundled locally for consistent canvas rendering.
+- **Synchronization:** Visual edits update the YAML and preview together. Direct YAML edits, loaded projects, and resets update the controls. Schema errors pause the visual controls and preserve the last valid preview until corrected.
+- **Serialization:** Additional YAML fields survive visual edits; comments and original formatting are not retained.
+- **Model limitation:** Cuff color is saved in YAML and exports, but the supplied model has no separate cuff material for an independent preview.
+
 ### 4.2 Validation (Non-Blocking Warnings)
 - Validates YAML syntax, schema types, and missing asset references.
 - Emits **non-blocking warnings** (does not block preview or export) when:

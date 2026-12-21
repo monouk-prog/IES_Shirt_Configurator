@@ -126,7 +126,7 @@ export class ShirtTextureCompositor {
     if (p.front_left_chest) {
       const z = UV_ZONES.front_left_chest;
       const cx = (z.x + z.w / 2) * S + (p.front_left_chest.offset?.x ?? 0);
-      const cy = (z.y + z.h / 2) * S + (p.front_left_chest.offset?.y ?? 0);
+      const cy = (z.y + z.h / 2) * S - (p.front_left_chest.offset?.y ?? 0);
       const scale = p.front_left_chest.scale ?? 1.0;
       const rot = ((p.front_left_chest.rotation ?? 0) * Math.PI) / 180;
 
@@ -170,7 +170,7 @@ export class ShirtTextureCompositor {
           this.drawImageCentered(
             asset.image,
             cx + (p.back.offset?.x ?? 0),
-            cy + (p.back.offset?.y ?? 0),
+            cy - (p.back.offset?.y ?? 0),
             z.w * S * 0.65 * scale,
             rot,
           );
@@ -184,7 +184,7 @@ export class ShirtTextureCompositor {
         ctx.fillStyle = t.color || "#1B2A4A";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(t.text, cx + (t.offset?.x ?? 0), cy - 30 + (t.offset?.y ?? 0));
+        ctx.fillText(t.text, cx + (t.offset?.x ?? 0), cy - 30 - (t.offset?.y ?? 0));
         ctx.restore();
       }
 
@@ -195,7 +195,7 @@ export class ShirtTextureCompositor {
         ctx.fillStyle = t.color || "#334155";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(t.text, cx + (t.offset?.x ?? 0), cy - 30 + (t.offset?.y ?? 0));
+        ctx.fillText(t.text, cx + (t.offset?.x ?? 0), cy - 30 - (t.offset?.y ?? 0));
         ctx.restore();
       }
     }
@@ -222,7 +222,7 @@ export class ShirtTextureCompositor {
     const S = canvas.width;
     const z = UV_ZONES[zoneKey];
     const cx = (z.x + z.w / 2) * S + (sleeve.offset?.x ?? 0);
-    const cy = (z.y + z.h / 2) * S + (sleeve.offset?.y ?? 0);
+    const cy = (z.y + z.h / 2) * S - (sleeve.offset?.y ?? 0);
     const scale = sleeve.scale ?? 1.0;
     const rot = ((sleeve.rotation ?? 0) * Math.PI) / 180;
 

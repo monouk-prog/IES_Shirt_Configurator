@@ -6,6 +6,13 @@ import { ShirtDecalManager } from "./scene/decalManager";
 import { loadPoloModel, type PoloModelHandle } from "./scene/poloModel";
 import { StudioScene, type CameraPreset } from "./scene/studio";
 import defaultLogoUrl from "./assets/Institute_of_Technology_of_Cambodia_logo.png";
+import { VisualEditor } from "./ui/visualEditor";
+import "@fontsource/inter/latin-400.css";
+import "@fontsource/inter/latin-600.css";
+import "@fontsource/inter/latin-700.css";
+import "@fontsource/inter/latin-800.css";
+import "@fontsource/montserrat/latin-700.css";
+import "@fontsource/montserrat/latin-800.css";
 import "./style.css";
 
 const viewportEl = document.getElementById("viewport") as HTMLElement;
@@ -24,6 +31,22 @@ let currentConfig: ShirtConfig = DEFAULT_CONFIG;
 let defaultYamlText = "";
 let placementDebug = false;
 const assets = new Map<string, LoadedAsset>();
+let previewTimer = 0;
+const visualEditor = new VisualEditor(
+  () => yamlEditor.value,
+  (text) => {
+    yamlEditor.value = text;
+    applyYaml();
+  },
+  (preset) => setCameraPreset(preset),
+);
+
+function setCameraPreset(preset: CameraPreset): void {
+  studio.setCameraPreset(preset);
+  document.querySelectorAll<HTMLButtonElement>(".cam-btn[data-cam]").forEach((button) => {
+    button.classList.toggle("active", button.dataset.cam === preset);
+  });
+}
 
 function loadImageFromBlob(blob: Blob): Promise<{ url: string; image: HTMLImageElement }> {
   return new Promise((resolve, reject) => {
@@ -56,6 +79,7 @@ async function addAssetFromBlob(path: string, blob: Blob): Promise<void> {
 }
 
 function renderAssetList(): void {
+  visualEditor.updateAssets(assets);
   assetListEl.innerHTML = "";
   if (assets.size === 0) {
     const li = document.createElement("li");
@@ -119,11 +143,14 @@ function renderValidationIssues(issues: ValidationIssue[]): void {
 function applyYaml(): void {
   const { config, issues } = parseAndValidateYaml(yamlEditor.value, assets);
   renderValidationIssues(issues);
+  visualEditor.sync(config);
   if (!config) return;
 
   currentConfig = config;
   poloModel?.applyColors(config.colors);
-  decalManager?.update(config, assets);
+  // Rebuilding projected geometry is expensive while dragging a control.
+  window.clearTimeout(previewTimer);
+  previewTimer = window.setTimeout(() => decalManager?.update(currentConfig, assets), 100);
 }
 
 const DEFAULT_LOGO_PATH = "assets/Institute_of_Technology_of_Cambodia_logo.png";
@@ -217,8 +244,35 @@ function wireUI(): void {
   // Debounced live YAML editor
   let debounceTimer = 0;
   yamlEditor.addEventListener("input", () => {
+    visualEditor.sync(null);
     window.clearTimeout(debounceTimer);
     debounceTimer = window.setTimeout(applyYaml, 180);
+  });
+
+  const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>(".editor-tab"));
+  const selectTab = (tab: HTMLButtonElement): void => {
+    window.clearTimeout(debounceTimer);
+    applyYaml();
+    for (const button of tabs) {
+      const active = button === tab;
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-selected", String(active));
+      button.tabIndex = active ? 0 : -1;
+      document.getElementById(button.getAttribute("aria-controls")!)!.hidden = !active;
+    }
+  };
+  tabs.forEach((tab, index) => {
+    tab.addEventListener("click", () => selectTab(tab));
+    tab.addEventListener("keydown", (event) => {
+      let next = index;
+      if (event.key === "ArrowRight" || event.key === "ArrowLeft") next = (index + 1) % tabs.length;
+      else if (event.key === "Home") next = 0;
+      else if (event.key === "End") next = tabs.length - 1;
+      else return;
+      event.preventDefault();
+      selectTab(tabs[next]);
+      tabs[next].focus();
+    });
   });
 
   // Camera presets
@@ -226,8 +280,7 @@ function wireUI(): void {
   camButtons.forEach((btn) => {
     btn.addEventListener("click", () => {
       const preset = btn.dataset.cam as CameraPreset;
-      studio.setCameraPreset(preset);
-      camButtons.forEach((b) => b.classList.toggle("active", b === btn));
+      setCameraPreset(preset);
     });
   });
 
@@ -301,6 +354,11 @@ function wireUI(): void {
 
   // Export 2×2 voting mockup PNG
   document.getElementById("btn-export-mockup")?.addEventListener("click", async () => {
+    window.clearTimeout(debounceTimer);
+    window.clearTimeout(previewTimer);
+    applyYaml();
+    window.clearTimeout(previewTimer);
+    decalManager?.update(currentConfig, assets);
     const prevDebug = placementDebug;
     if (prevDebug) {
       decalManager?.setShowDebug(false);
@@ -316,6 +374,14 @@ function wireUI(): void {
 
 async function init(): Promise<void> {
   wireUI();
+  // Canvas text needs the actual fonts before the first decals are drawn.
+  await Promise.all([
+    document.fonts.load("600 16px Inter"),
+    document.fonts.load("700 16px Inter"),
+    document.fonts.load("800 16px Inter"),
+    document.fonts.load("700 16px Montserrat"),
+    document.fonts.load("800 16px Montserrat"),
+  ]).catch((error) => console.warn("Could not load bundled fonts:", error));
   await loadDefaultTemplate();
 
   try {
@@ -344,6 +410,7 @@ async function init(): Promise<void> {
 init();
 
 window.addEventListener("beforeunload", () => {
+  window.clearTimeout(previewTimer);
   for (const asset of assets.values()) {
     URL.revokeObjectURL(asset.url);
   }
