@@ -125,23 +125,35 @@ function applyYaml(): void {
   decalManager?.update(config, assets);
 }
 
+const DEFAULT_LOGO_PATH = "assets/Institute_of_Technology_of_Cambodia_logo.png";
+const DEFAULT_LOGO_URL = "./template/assets/Institute_of_Technology_of_Cambodia_logo.png";
+
+async function ensureDefaultLogoLoaded(): Promise<void> {
+  if (assets.has(DEFAULT_LOGO_PATH)) return;
+  try {
+    const logoRes = await fetch(DEFAULT_LOGO_URL);
+    if (logoRes.ok) {
+      const logoBlob = await logoRes.blob();
+      await addAssetFromBlob(DEFAULT_LOGO_PATH, logoBlob);
+    } else {
+      console.warn(`Default logo fetch failed (${logoRes.status}): ${DEFAULT_LOGO_URL}`);
+    }
+  } catch (err) {
+    console.warn("Could not load default logo:", err);
+  }
+}
+
 async function loadDefaultTemplate(): Promise<void> {
   try {
-    const [yamlRes, logoRes] = await Promise.all([
-      fetch("./template/shirt.yaml"),
-      fetch("./template/assets/Institute_of_Technology_of_Cambodia_logo.png"),
-    ]);
+    const yamlRes = await fetch("./template/shirt.yaml");
     if (yamlRes.ok) {
       defaultYamlText = await yamlRes.text();
       yamlEditor.value = defaultYamlText;
     }
-    if (logoRes.ok) {
-      const logoBlob = await logoRes.blob();
-      await addAssetFromBlob("assets/Institute_of_Technology_of_Cambodia_logo.png", logoBlob);
-    }
   } catch (err) {
-    console.warn("Could not load default template:", err);
+    console.warn("Could not load default shirt.yaml:", err);
   }
+  await ensureDefaultLogoLoaded();
   renderAssetList();
   applyYaml();
 }
@@ -230,19 +242,22 @@ function wireUI(): void {
     decalManager?.update(currentConfig, assets);
   });
 
-  // Reset YAML
-  document.getElementById("btn-reset-yaml")?.addEventListener("click", () => {
+  // Reset YAML & restore default logo asset
+  document.getElementById("btn-reset-yaml")?.addEventListener("click", async () => {
+    await ensureDefaultLogoLoaded();
     if (defaultYamlText) {
       yamlEditor.value = defaultYamlText;
-      applyYaml();
     }
+    renderAssetList();
+    applyYaml();
   });
 
   // Download Example Template ZIP
   document.getElementById("btn-download-template")?.addEventListener("click", async () => {
+    await ensureDefaultLogoLoaded();
     const templateAssets = new Map<string, LoadedAsset>();
-    const logo = assets.get("assets/Institute_of_Technology_of_Cambodia_logo.png");
-    if (logo) templateAssets.set("assets/Institute_of_Technology_of_Cambodia_logo.png", logo);
+    const logo = assets.get(DEFAULT_LOGO_PATH);
+    if (logo) templateAssets.set(DEFAULT_LOGO_PATH, logo);
     await exportProjectBundleZip(
       defaultYamlText || yamlEditor.value,
       templateAssets,

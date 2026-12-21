@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { DecalGeometry } from "three/addons/geometries/DecalGeometry.js";
 import type { LoadedAsset, ShirtConfig } from "../config/schema";
-import { normalizeAssetPath } from "../config/validator";
+import { resolveAsset } from "../config/validator";
 
 export type DecalZoneKey = "front_left_chest" | "back" | "left_sleeve" | "right_sleeve";
 
@@ -151,7 +151,7 @@ export class ShirtDecalManager {
       const hasTxt = Boolean(c.text?.trim() && (c.type === "text" || c.type === "both"));
 
       if (hasImg && c.asset) {
-        const asset = assets.get(normalizeAssetPath(c.asset));
+        const asset = resolveAsset(assets, c.asset);
         if (asset) {
           drawImageContain(
             ctx,
@@ -194,7 +194,7 @@ export class ShirtDecalManager {
       let hasContent = false;
 
       if (b.asset) {
-        const asset = assets.get(normalizeAssetPath(b.asset));
+        const asset = resolveAsset(assets, b.asset);
         if (asset) {
           drawImageContain(
             ctx,
@@ -265,7 +265,7 @@ export class ShirtDecalManager {
     let hasContent = false;
 
     if (sleeve.asset) {
-      const asset = assets.get(normalizeAssetPath(sleeve.asset));
+      const asset = resolveAsset(assets, sleeve.asset);
       if (asset) {
         drawImageContain(ctx, asset.image, canvas.width / 2, canvas.height / 2, canvas.width * 0.8, canvas.height * 0.8);
         hasContent = true;

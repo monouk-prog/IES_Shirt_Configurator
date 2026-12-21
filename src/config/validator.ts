@@ -7,6 +7,23 @@ export function normalizeAssetPath(path: string): string {
   return path.replace(/\\/g, "/").replace(/^\.\//, "").trim();
 }
 
+export function resolveAsset(
+  assets: Map<string, LoadedAsset>,
+  path: string | null | undefined,
+): LoadedAsset | undefined {
+  if (!path) return undefined;
+  const key = normalizeAssetPath(path);
+  if (assets.has(key)) return assets.get(key);
+  if (assets.has(`assets/${key}`)) return assets.get(`assets/${key}`);
+  const base = key.split("/").pop();
+  if (base) {
+    for (const [k, v] of assets.entries()) {
+      if (k.split("/").pop() === base) return v;
+    }
+  }
+  return undefined;
+}
+
 export function parseAndValidateYaml(
   yamlText: string,
   assets: Map<string, LoadedAsset>,
@@ -78,7 +95,7 @@ export function parseAndValidateYaml(
     } else {
       if (chest.asset) {
         const key = normalizeAssetPath(chest.asset);
-        const asset = assets.get(key);
+        const asset = resolveAsset(assets, chest.asset);
         if (!asset) {
           issues.push({
             level: "warning",
@@ -133,7 +150,7 @@ export function parseAndValidateYaml(
       }
       if (back.asset) {
         const key = normalizeAssetPath(back.asset);
-        const asset = assets.get(key);
+        const asset = resolveAsset(assets, back.asset);
         if (!asset) {
           issues.push({
             level: "warning",
@@ -158,7 +175,7 @@ export function parseAndValidateYaml(
         path: "placements.left_sleeve",
         message: "Missing mandatory Left Sleeve generation & major abbreviation.",
       });
-    } else if (ls.asset && !assets.has(normalizeAssetPath(ls.asset))) {
+    } else if (ls.asset && !resolveAsset(assets, ls.asset)) {
       issues.push({
         level: "warning",
         path: "placements.left_sleeve.asset",
@@ -174,7 +191,7 @@ export function parseAndValidateYaml(
         path: "placements.right_sleeve",
         message: "Missing mandatory Right Sleeve generation & major abbreviation.",
       });
-    } else if (rs.asset && !assets.has(normalizeAssetPath(rs.asset))) {
+    } else if (rs.asset && !resolveAsset(assets, rs.asset)) {
       issues.push({
         level: "warning",
         path: "placements.right_sleeve.asset",
