@@ -4,6 +4,12 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>IP Shirt Configurator</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
   </head>
   <body>
     <div id="app">
@@ -17,7 +23,7 @@
         </div>
         <div class="topbar-actions">
           <button id="btn-theme-toggle" type="button" class="btn btn-secondary btn-theme" title="Switch UI color palette">
-            Theme: Warm
+            Theme: Studio
           </button>
           <span class="topbar-divider" aria-hidden="true"></span>
           <div class="topbar-group" role="group" aria-label="Import project">
@@ -34,6 +40,11 @@
                 </label>
                 <button id="btn-download-template" type="button" class="topbar-menu-item" title="Download example shirt.json + assets ZIP">
                   Template ZIP
+                </button>
+                <div class="topbar-menu-sep" aria-hidden="true"></div>
+                <button id="btn-dev-mode" type="button" class="topbar-menu-item topbar-menu-toggle" aria-pressed="false" title="Show shirt.json editor and 3D bounds debug controls">
+                  <span>Developer mode</span>
+                  <span id="dev-mode-state" class="menu-state-tag">Off</span>
                 </button>
               </div>
             </details>
@@ -62,9 +73,9 @@
             <button class="cam-btn" data-cam="back">Back</button>
             <button class="cam-btn" data-cam="left">Left Sleeve</button>
             <button class="cam-btn" data-cam="right">Right Sleeve</button>
-            <span class="cam-divider"></span>
-            <button class="cam-btn" id="btn-toggle-uv" title="Overlay UV grid & placement zone boxes">
-              UV Debug
+            <span class="cam-divider" id="cam-debug-divider" hidden></span>
+            <button class="cam-btn" id="btn-toggle-uv" title="Overlay UV grid & placement zone boxes" hidden>
+              Bounds Debug
             </button>
           </div>
           <div class="model-info" id="model-info" hidden></div>
@@ -87,8 +98,8 @@
               <label class="lighting-row lighting-bg-row" for="bg-color-picker">
                 <span>Backdrop</span>
                 <span class="bg-color-controls">
-                  <input id="bg-color-picker" type="color" class="scene-color-picker" value="#eae6df" aria-label="3D background color" />
-                  <output id="bg-color-value" for="bg-color-picker">#EAE6DF</output>
+                  <input id="bg-color-picker" type="color" class="scene-color-picker" value="#e9ebee" aria-label="3D background color" />
+                  <output id="bg-color-value" for="bg-color-picker">#E9EBEE</output>
                 </span>
               </label>
               <p class="lighting-note">Affects live view and PNG export.</p>
@@ -101,7 +112,7 @@
           <div class="editor-tabs-bar">
             <div class="editor-tabs" role="tablist" aria-label="Design editor">
               <button id="tab-design" role="tab" aria-selected="true" aria-controls="panel-design" class="editor-tab active">Visual editor</button>
-              <button id="tab-json" role="tab" aria-selected="false" aria-controls="panel-json" tabindex="-1" class="editor-tab">shirt.json</button>
+              <button id="tab-json" role="tab" aria-selected="false" aria-controls="panel-json" tabindex="-1" class="editor-tab" hidden>shirt.json</button>
             </div>
             <button id="btn-reset-json" class="btn-link tab-reset">Reset design</button>
           </div>

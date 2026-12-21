@@ -138,22 +138,30 @@ function renderValidationIssues(issues: ValidationIssue[]): void {
   }
 
   if (issues.length === 0) {
-    validationTitleEl.textContent = "Validation — All Checks Passed";
+    validationTitleEl.textContent = "Checks · Ready";
     const li = document.createElement("li");
     li.className = "issue issue-ok";
-    li.textContent = "JSON is valid and all 4 mandatory competition zones are populated.";
+    const badge = document.createElement("span");
+    badge.className = "issue-badge";
+    badge.textContent = "OK";
+    const text = document.createElement("span");
+    text.textContent = "All 4 required competition zones are populated and valid.";
+    li.append(badge, text);
     validationListEl.appendChild(li);
     return;
   }
 
-  validationTitleEl.textContent = `Validation — ${errors} error(s), ${warnings} warning(s)`;
+  const parts: string[] = [];
+  if (errors > 0) parts.push(`${errors} error${errors > 1 ? "s" : ""}`);
+  if (warnings > 0) parts.push(`${warnings} warning${warnings > 1 ? "s" : ""}`);
+  validationTitleEl.textContent = `Checks · ${parts.join(", ")}`;
   if (errors > 0) validationDrawerEl.open = true;
   for (const issue of issues) {
     const li = document.createElement("li");
     li.className = `issue issue-${issue.level}`;
     const badge = document.createElement("span");
     badge.className = "issue-badge";
-    badge.textContent = issue.level.toUpperCase();
+    badge.textContent = issue.level === "error" ? "ERR" : "WARN";
     const text = document.createElement("span");
     text.textContent = `${issue.path}: ${issue.message}`;
     li.append(badge, text);
@@ -296,19 +304,66 @@ function wireUI(): void {
     });
   });
 
+  // Developer mode: reveals shirt.json tab and Bounds Debug control
+  const devModeBtn = document.getElementById("btn-dev-mode") as HTMLButtonElement;
+  const devModeState = document.getElementById("dev-mode-state") as HTMLElement;
+  const jsonTab = document.getElementById("tab-json") as HTMLButtonElement;
+  const designTab = document.getElementById("tab-design") as HTMLButtonElement;
+  const camDebugDivider = document.getElementById("cam-debug-divider") as HTMLElement;
+  const uvBtn = document.getElementById("btn-toggle-uv") as HTMLButtonElement;
+  let devMode = false;
+
+  const applyDevMode = (enabled: boolean): void => {
+    devMode = enabled;
+    devModeBtn.setAttribute("aria-pressed", String(enabled));
+    devModeState.textContent = enabled ? "On" : "Off";
+    devModeState.classList.toggle("is-on", enabled);
+    jsonTab.hidden = !enabled;
+    camDebugDivider.hidden = !enabled;
+    uvBtn.hidden = !enabled;
+    if (!enabled) {
+      if (jsonTab.getAttribute("aria-selected") === "true") selectTab(designTab);
+      if (placementDebug) {
+        placementDebug = false;
+        uvBtn.classList.remove("active");
+        modelInfoEl.hidden = true;
+        decalManager?.setShowDebug(false);
+        decalManager?.update(currentConfig, assets);
+      }
+    }
+    try {
+      window.localStorage.setItem("ip-shirt-dev-mode", enabled ? "1" : "0");
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const savedDevMode = (() => {
+    try {
+      return window.localStorage.getItem("ip-shirt-dev-mode") === "1";
+    } catch {
+      return false;
+    }
+  })();
+  applyDevMode(savedDevMode);
+
+  devModeBtn.addEventListener("click", () => {
+    applyDevMode(!devMode);
+    projectMenuEl.open = false;
+  });
+
   // Jump from visual editor error banner directly to shirt.json tab
   document.getElementById("btn-goto-json")?.addEventListener("click", () => {
-    const jsonTab = document.getElementById("tab-json") as HTMLButtonElement | null;
-    if (!jsonTab) return;
+    if (!devMode) applyDevMode(true);
     selectTab(jsonTab);
     jsonEditor.focus();
   });
 
   // Theme palette switcher + 3D backdrop & lighting controls
   const THEMES = [
-    { id: "warm", label: "Warm", backdrop: "#EAE6DF" },
-    { id: "slate", label: "Slate", backdrop: "#E5EAF0" },
-    { id: "dark", label: "Dark", backdrop: "#1F232B" },
+    { id: "studio", label: "Studio", backdrop: "#E9EBEE" },
+    { id: "paper", label: "Paper", backdrop: "#F0EDE6" },
+    { id: "dark", label: "Dark", backdrop: "#161920" },
   ] as const;
   type ThemeId = (typeof THEMES)[number]["id"];
 
@@ -368,7 +423,7 @@ function wireUI(): void {
       return null;
     }
   })();
-  applyTheme(savedTheme && THEMES.some((t) => t.id === savedTheme) ? savedTheme : "warm");
+  applyTheme(savedTheme && THEMES.some((t) => t.id === savedTheme) ? savedTheme : "studio");
 
   themeBtn.addEventListener("click", () => {
     const next = THEMES[(currentThemeIndex + 1) % THEMES.length];
@@ -413,8 +468,7 @@ function wireUI(): void {
     });
   });
 
-  // Placement Debug toggle
-  const uvBtn = document.getElementById("btn-toggle-uv") as HTMLButtonElement;
+  // Placement Debug toggle (element declared above with Developer mode)
   uvBtn.textContent = "Bounds Debug";
   uvBtn.title = "Show decal projection bounds & raycast hit points";
   uvBtn.addEventListener("click", () => {

@@ -84,6 +84,7 @@ export class VisualEditor {
   private readonly bindings: FieldBinding[] = [];
   private readonly assetSelects: HTMLSelectElement[] = [];
   private readonly zoneStatusEls = new Map<string, HTMLElement>();
+  private readonly zoneButtonDots = new Map<string, HTMLElement>();
 
   constructor(
     private readonly readJson: () => string,
@@ -111,6 +112,13 @@ export class VisualEditor {
       const zoneIssues = issues.filter((issue) => issue.path.includes(`placements.${zone}`));
       const errors = zoneIssues.filter((issue) => issue.level === "error").length;
       const warnings = zoneIssues.filter((issue) => issue.level === "warning").length;
+      const dot = this.zoneButtonDots.get(zone);
+      if (dot) {
+        dot.className = "zone-btn-dot";
+        dot.hidden = errors === 0 && warnings === 0;
+        if (errors > 0) dot.classList.add("is-error");
+        else if (warnings > 0) dot.classList.add("is-warning");
+      }
       el.className = "zone-status-pill";
       if (errors > 0) {
         el.classList.add("is-error");
@@ -118,7 +126,7 @@ export class VisualEditor {
         el.hidden = false;
       } else if (warnings > 0) {
         el.classList.add("is-warning");
-        el.textContent = `${warnings} warn`;
+        el.textContent = `${warnings} warning${warnings > 1 ? "s" : ""}`;
         el.hidden = false;
       } else {
         el.textContent = "";
@@ -459,19 +467,47 @@ export class VisualEditor {
   private buildPlacements(): void {
     const { content } = this.section("Artwork & lettering");
     const zoneHeader = element("div", "zone-header");
-    const label = element("label", "field-label", "Choose an area");
+    const label = element("label", "field-label", "Active area");
     label.htmlFor = "placement-zone";
-    const zoneHint = element("span", "zone-req-note", "All 4 areas required");
+    const zoneHint = element("span", "zone-req-note", "4 required");
     zoneHeader.append(label, zoneHint);
-    const select = element("select", "design-input zone-select");
+
+    // Accessible backing select kept synced with the visual button grid
+    const select = element("select", "zone-select-sr");
     select.id = label.htmlFor;
     const zones = [
-      ["front_left_chest", "Front · left chest", "front"], ["back", "Back", "back"],
-      ["left_sleeve", "Left sleeve", "left"], ["right_sleeve", "Right sleeve", "right"],
+      ["front_left_chest", "Front · left chest", "Front Chest", "front"],
+      ["back", "Back", "Back", "back"],
+      ["left_sleeve", "Left sleeve", "Left Sleeve", "left"],
+      ["right_sleeve", "Right sleeve", "Right Sleeve", "right"],
     ] as const;
 
+    const switcher = element("div", "zone-switcher");
+    switcher.setAttribute("role", "group");
+    switcher.setAttribute("aria-label", "Choose shirt area");
+    const zoneButtons = new Map<string, HTMLButtonElement>();
+
     const statusBar = element("div", "zone-status-bar");
-    for (const [key, title] of zones) {
+    for (const [key, title, shortLabel] of zones) {
+      const btn = element("button", "zone-btn");
+      btn.type = "button";
+      btn.dataset.zoneBtn = key;
+      btn.setAttribute("aria-pressed", String(key === "front_left_chest"));
+      btn.append(element("span", "zone-btn-label", shortLabel));
+      const dot = element("span", "zone-btn-dot");
+      dot.hidden = true;
+      dot.title = `${title} has warnings or errors`;
+      btn.append(dot);
+      btn.addEventListener("click", () => {
+        if (select.value !== key) {
+          select.value = key;
+          select.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+      });
+      switcher.append(btn);
+      zoneButtons.set(key, btn);
+      this.zoneButtonDots.set(key, dot);
+
       const pill = element("span", "zone-status-pill");
       pill.hidden = true;
       pill.title = `${title} validation status`;
@@ -479,15 +515,20 @@ export class VisualEditor {
     }
 
     const panels: HTMLElement[] = [];
-    content.append(zoneHeader, select, statusBar);
+    content.append(zoneHeader, switcher, select, statusBar);
     const syncSelectedPill = (): void => {
       statusBar.replaceChildren();
       const pill = this.zoneStatusEls.get(select.value);
       if (pill) statusBar.append(pill);
+      for (const [key, btn] of zoneButtons) {
+        const active = key === select.value;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-pressed", String(active));
+      }
     };
     select.addEventListener("change", syncSelectedPill);
 
-    for (const [key, title, camera] of zones) {
+    for (const [key, title, , camera] of zones) {
       select.add(new Option(title, key));
       const panel = element("div", "zone-fields");
       panel.dataset.zone = key;
