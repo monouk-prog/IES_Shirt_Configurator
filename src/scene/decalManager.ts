@@ -23,10 +23,10 @@ interface ZoneRaySpec {
  * Wearer's left = +X (viewer's right when facing front).
  * Wearer's right = -X (viewer's left when facing front).
  *
- * Calibrated from Class_A_shirt_bundle.zip so default YAML values are offset { x: 0, y: 0 },
+ * Calibrated from Class_A_shirt_bundle.zip so default JSON values are offset { x: 0, y: 0 },
  * scale: 1.0, rotation: 0.
  *
- * YAML offset.{x, y} is in pixels (~100px = 0.1 world units) so students can nudge easily.
+ * JSON offset.{x, y} is in pixels (~100px = 0.1 world units) so students can nudge easily.
  * Positive Y moves up; negative Y moves down.
  */
 const ZONE_SPECS: Record<DecalZoneKey, ZoneRaySpec> = {

@@ -17,7 +17,7 @@
         </div>
         <div class="topbar-actions">
           <div class="topbar-group" role="group" aria-label="Import project">
-            <label class="btn btn-secondary file-btn" title="Open a shirt ZIP bundle containing shirt.yaml and assets">
+            <label class="btn btn-secondary file-btn" title="Open a shirt ZIP bundle containing shirt.json and assets">
               Open ZIP
               <input id="input-load-project" type="file" accept=".zip" />
             </label>
@@ -28,7 +28,7 @@
                   Open Folder
                   <input id="input-load-folder" type="file" webkitdirectory multiple />
                 </label>
-                <button id="btn-download-template" type="button" class="topbar-menu-item" title="Download example shirt.yaml + assets ZIP">
+                <button id="btn-download-template" type="button" class="topbar-menu-item" title="Download example shirt.json + assets ZIP">
                   Template ZIP
                 </button>
               </div>
@@ -36,7 +36,7 @@
           </div>
           <span class="topbar-divider" aria-hidden="true"></span>
           <div class="topbar-group" role="group" aria-label="Export">
-            <button id="btn-export-bundle" class="btn btn-secondary" title="Export current shirt.yaml and assets as ZIP">
+            <button id="btn-export-bundle" class="btn btn-secondary" title="Export current shirt.json and assets as ZIP">
               Export ZIP
             </button>
             <button id="btn-export-mockup" class="btn btn-primary" title="Export 2x2 high-res voting mockup PNG">
@@ -63,29 +63,49 @@
               UV Debug
             </button>
           </div>
-          <div class="model-info" id="model-info"></div>
+          <div class="model-info" id="model-info" hidden></div>
+          <details class="lighting-control" id="lighting-control">
+            <summary class="lighting-trigger" id="lighting-trigger">
+              <span>Lighting</span>
+              <span id="lighting-badge" class="lighting-badge" hidden></span>
+            </summary>
+            <div class="lighting-body">
+              <label class="lighting-row" for="light-intensity">
+                <span>Intensity</span>
+                <input id="light-intensity" type="range" min="0.2" max="2" step="0.05" value="1" />
+                <output id="light-intensity-value" for="light-intensity">100%</output>
+              </label>
+              <label class="lighting-row" for="light-angle">
+                <span>Angle</span>
+                <input id="light-angle" type="range" min="-180" max="180" step="1" value="0" />
+                <output id="light-angle-value" for="light-angle">0°</output>
+              </label>
+              <p class="lighting-note">Affects live view and PNG export.</p>
+              <button id="btn-reset-lighting" type="button" class="btn-link lighting-reset" hidden>Reset lighting</button>
+            </div>
+          </details>
         </section>
 
         <aside class="sidebar">
           <div class="editor-tabs-bar">
             <div class="editor-tabs" role="tablist" aria-label="Design editor">
               <button id="tab-design" role="tab" aria-selected="true" aria-controls="panel-design" class="editor-tab active">Visual editor</button>
-              <button id="tab-yaml" role="tab" aria-selected="false" aria-controls="panel-yaml" tabindex="-1" class="editor-tab">shirt.yaml</button>
+              <button id="tab-json" role="tab" aria-selected="false" aria-controls="panel-json" tabindex="-1" class="editor-tab">shirt.json</button>
             </div>
-            <button id="btn-reset-yaml" class="btn-link tab-reset">Reset design</button>
+            <button id="btn-reset-json" class="btn-link tab-reset">Reset design</button>
           </div>
           <div id="panel-design" class="design-panel" role="tabpanel" aria-labelledby="tab-design">
             <div id="visual-editor-status" class="editor-status" role="status" hidden>
               <span id="visual-editor-status-text"></span>
-              <button id="btn-goto-yaml" type="button" class="btn-link status-action">Open shirt.yaml</button>
+              <button id="btn-goto-json" type="button" class="btn-link status-action">Open shirt.json</button>
             </div>
             <form id="design-form" autocomplete="off">
               <fieldset id="design-fields" disabled></fieldset>
             </form>
           </div>
-          <div id="panel-yaml" class="editor-wrap" role="tabpanel" aria-labelledby="tab-yaml" hidden>
-            <label class="editor-hint" for="yaml-editor">Edit the configuration directly. Valid changes also update the visual editor.</label>
-            <textarea id="yaml-editor" spellcheck="false" aria-label="YAML configuration editor"></textarea>
+          <div id="panel-json" class="editor-wrap" role="tabpanel" aria-labelledby="tab-json" hidden>
+            <label class="editor-hint" for="json-editor">Edit the configuration directly. Valid changes also update the visual editor.</label>
+            <textarea id="json-editor" spellcheck="false" aria-label="JSON configuration editor"></textarea>
           </div>
 
           <details id="assets-drawer" class="sidebar-drawer assets-panel">

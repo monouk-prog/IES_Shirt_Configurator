@@ -1,4 +1,3 @@
-import yaml from "js-yaml";
 import type { LoadedAsset, ShirtConfig, ValidationIssue } from "./schema";
 
 const HEX_COLOR_RE = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
@@ -20,7 +19,7 @@ function validateStructure(document: Record<string, unknown>, issues: Validation
     else if (type === "number") valid = typeof value === "number" && Number.isFinite(value);
     else if (type === "authors") valid = Array.isArray(value) && value.every((author) => typeof author === "string");
     else valid = typeof value === "string";
-    if (!valid) issues.push({ level: "error", path, message: `Expected ${type === "authors" ? "a list of author names" : `a ${type}`}.` });
+    if (!valid) issues.push({ level: "error", path, message: `Expected ${type === "authors" ? "a list of author names" : type === "mapping" ? "an object" : `a ${type}`}.` });
   };
 
   for (const section of ["meta", "colors", "placements", "patterns"]) check(section, "mapping");
@@ -81,21 +80,21 @@ export function resolveAsset(
   return undefined;
 }
 
-export function parseAndValidateYaml(
-  yamlText: string,
+export function parseAndValidateJson(
+  jsonText: string,
   assets: Map<string, LoadedAsset>,
 ): { config: ShirtConfig | null; issues: ValidationIssue[] } {
   const issues: ValidationIssue[] = [];
 
   let parsed: unknown;
   try {
-    parsed = yaml.load(yamlText);
+    parsed = JSON.parse(jsonText);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     issues.push({
       level: "error",
-      path: "shirt.yaml",
-      message: `YAML syntax error: ${msg}`,
+      path: "shirt.json",
+      message: `JSON syntax error: ${msg}`,
     });
     return { config: null, issues };
   }
@@ -103,8 +102,8 @@ export function parseAndValidateYaml(
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     issues.push({
       level: "error",
-      path: "shirt.yaml",
-      message: "Root YAML document must be a mapping/object.",
+      path: "shirt.json",
+      message: "Root JSON value must be an object.",
     });
     return { config: null, issues };
   }

@@ -1,16 +1,15 @@
 import { expect, test, type Page } from "@playwright/test";
-import yaml from "js-yaml";
 import JSZip from "jszip";
 
 const pageErrors = new WeakMap<Page, string[]>();
 
 async function readConfig(page: Page): Promise<any> {
-  return yaml.load(await page.locator("#yaml-editor").inputValue());
+  return JSON.parse(await page.locator("#json-editor").inputValue());
 }
 
-async function setYaml(page: Page, config: unknown): Promise<void> {
-  await page.getByRole("tab", { name: "shirt.yaml", exact: true }).click();
-  await page.locator("#yaml-editor").fill(typeof config === "string" ? config : yaml.dump(config));
+async function setJson(page: Page, config: unknown): Promise<void> {
+  await page.getByRole("tab", { name: "shirt.json", exact: true }).click();
+  await page.locator("#json-editor").fill(typeof config === "string" ? config : JSON.stringify(config, null, 2));
   await page.getByRole("tab", { name: "Visual editor", exact: true }).click();
 }
 
@@ -27,7 +26,7 @@ test.afterEach(async ({ page }) => {
   expect(pageErrors.get(page)).toEqual([]);
 });
 
-test("color picker, hex and HSL sliders synchronize with YAML", async ({ page }) => {
+test("color picker, hex and HSL sliders synchronize with JSON", async ({ page }) => {
   const body = page.locator(".design-field").filter({ has: page.locator("#field-colors-body") });
   await body.getByRole("textbox", { name: "Body hex code", exact: true }).fill("#FF0000");
   await expect(page.locator("#field-colors-body")).toHaveValue("#ff0000");
@@ -64,18 +63,13 @@ test("each area has independent positions, rotation, scale, and camera", async (
   }
 });
 
-test("rotation dial dragging and keyboard slider update YAML", async ({ page }) => {
+test("rotation slider and keyboard input update JSON", async ({ page }) => {
   const panel = page.locator('[data-zone="front_left_chest"]');
   await panel.getByText("Position & rotation", { exact: true }).click();
-  const dial = panel.locator(".rotation-dial");
-  await dial.scrollIntoViewIfNeeded();
-  const bounds = (await dial.boundingBox())!;
-  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + 5);
-  await page.mouse.down();
-  await page.mouse.move(bounds.x + 5, bounds.y + bounds.height / 2, { steps: 8 });
-  await page.mouse.up();
+  const slider = panel.getByRole("slider", { name: "Rotation slider", exact: true });
+  await slider.fill("90");
   expect((await readConfig(page)).placements.front_left_chest.rotation).toBe(90);
-  await panel.getByRole("slider", { name: "Rotation slider", exact: true }).focus();
+  await slider.focus();
   await page.keyboard.press("ArrowRight");
   expect((await readConfig(page)).placements.front_left_chest.rotation).toBe(91);
 });
@@ -100,7 +94,7 @@ test("text and font choices persist and back lines move independently", async ({
   expect(await page.evaluate(() => document.fonts.check("800 16px Montserrat") && document.fonts.check("600 16px Inter"))).toBe(true);
 });
 
-test("YAML edits synchronize controls and preserve unrelated project fields", async ({ page }) => {
+test("JSON edits synchronize controls and preserve unrelated project fields", async ({ page }) => {
   const config = await readConfig(page);
   config.meta.design_name = "Imported design";
   config.colors.body = "#abcdef";
@@ -108,7 +102,7 @@ test("YAML edits synchronize controls and preserve unrelated project fields", as
   config.placements.front_left_chest.rotation = 270;
   config.placements.left_sleeve.font = "Custom College Font";
   config.print_notes = { fabric: "Cotton", dpi: 300 };
-  await setYaml(page, config);
+  await setJson(page, config);
   await expect(page.locator("#field-colors-body")).toHaveValue("#abcdef");
   await page.locator('[data-zone="front_left_chest"]').getByText("Position & rotation", { exact: true }).click();
   await expect(page.locator("#field-placements-front_left_chest-offset-x")).toHaveValue("-24.5");
@@ -119,19 +113,19 @@ test("YAML edits synchronize controls and preserve unrelated project fields", as
   await expect(page.locator("#field-placements-left_sleeve-font")).toHaveValue("Custom College Font");
 });
 
-test("invalid YAML or wrong field types disable controls and recover without losing edits", async ({ page }) => {
+test("invalid JSON or wrong field types disable controls and recover without losing edits", async ({ page }) => {
   const original = await readConfig(page);
-  for (const invalid of ["colors: [", "colors: {}\nplacements:\n  left_sleeve:\n    generation: 5", "colors: {}\nplacements:\n  back:\n    department_text:\n      offset: {x: .nan}"]) {
-    await setYaml(page, invalid);
+  for (const invalid of ['{ "colors": [', '{"colors":{},"placements":{"left_sleeve":{"generation":5}}}', '{"colors":{},"placements":{"back":{"department_text":{"offset":{"x":"bad"}}}}}']) {
+    await setJson(page, invalid);
     await expect(page.locator("#design-fields")).toHaveJSProperty("disabled", true);
     await expect(page.locator("#field-colors-body")).toBeDisabled();
     await expect(page.locator("#visual-editor-status")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Open shirt.yaml", exact: true })).toBeVisible();
-    await expect(page.locator("#yaml-editor")).toHaveValue(invalid);
+    await expect(page.getByRole("button", { name: "Open shirt.json", exact: true })).toBeVisible();
+    await expect(page.locator("#json-editor")).toHaveValue(invalid);
   }
-  await page.getByRole("button", { name: "Open shirt.yaml", exact: true }).click();
-  await expect(page.getByRole("tab", { name: "shirt.yaml", exact: true })).toHaveAttribute("aria-selected", "true");
-  await setYaml(page, original);
+  await page.getByRole("button", { name: "Open shirt.json", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "shirt.json", exact: true })).toHaveAttribute("aria-selected", "true");
+  await setJson(page, original);
   await expect(page.locator("#design-fields")).toHaveJSProperty("disabled", false);
   await expect(page.locator("#visual-editor-status")).toBeHidden();
 });
@@ -150,7 +144,7 @@ test("exported bundle contains visual edits and can be imported and reset", asyn
   for await (const chunk of stream!) chunks.push(chunk);
   const buffer = Buffer.concat(chunks);
   const zip = await JSZip.loadAsync(buffer);
-  const config = yaml.load(await zip.file("shirt.yaml")!.async("text")) as any;
+  const config = JSON.parse(await zip.file("shirt.json")!.async("text")) as any;
   expect(config.meta).toMatchObject({ design_name: "My visual design", authors: ["Alice", "Bob"] });
   expect(config.placements.front_left_chest.offset.x).toBe(33);
   expect(zip.file("assets/Institute_of_Technology_of_Cambodia_logo.png")).not.toBeNull();

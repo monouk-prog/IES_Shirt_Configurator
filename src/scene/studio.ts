@@ -22,6 +22,12 @@ export class StudioScene {
   private readonly container: HTMLElement;
   private readonly timer: THREE.Timer;
   private readonly resizeObserver: ResizeObserver;
+  private readonly hemiLight: THREE.HemisphereLight;
+  private readonly keyLight: THREE.DirectionalLight;
+  private readonly fillLight: THREE.DirectionalLight;
+  private readonly rimLight: THREE.DirectionalLight;
+  private readonly lightRadius: number;
+  private readonly lightElevation: number;
   private envTexture: THREE.Texture;
 
   constructor(container: HTMLElement) {
@@ -69,26 +75,29 @@ export class StudioScene {
     this.controls.target.set(...CAMERA_PRESETS.front.target);
     this.controls.update();
 
-    // Soft three-point studio lighting
-    const hemi = new THREE.HemisphereLight(0xffffff, 0xe2e8f0, 0.75);
-    this.scene.add(hemi);
+    // Soft ambient + directional three-point studio lighting
+    this.hemiLight = new THREE.HemisphereLight(0xffffff, 0xe2e8f0, 0.55);
+    this.scene.add(this.hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.8);
-    keyLight.position.set(2.5, 4.0, 3.5);
-    keyLight.castShadow = true;
-    keyLight.shadow.mapSize.set(1024, 1024);
-    keyLight.shadow.camera.near = 0.5;
-    keyLight.shadow.camera.far = 15;
-    keyLight.shadow.bias = -0.0005;
-    this.scene.add(keyLight);
+    this.keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
+    this.keyLight.position.set(2.5, 2.2, 3.5);
+    this.keyLight.castShadow = true;
+    this.keyLight.shadow.mapSize.set(1024, 1024);
+    this.keyLight.shadow.camera.near = 0.5;
+    this.keyLight.shadow.camera.far = 15;
+    this.keyLight.shadow.bias = -0.0005;
+    this.scene.add(this.keyLight);
 
-    const fillLight = new THREE.DirectionalLight(0xeef2ff, 0.85);
-    fillLight.position.set(-3.0, 2.0, 2.0);
-    this.scene.add(fillLight);
+    this.fillLight = new THREE.DirectionalLight(0xeef2ff, 0.45);
+    this.fillLight.position.set(-3.0, 1.5, 2.0);
+    this.scene.add(this.fillLight);
 
-    const rimLight = new THREE.DirectionalLight(0xffffff, 1.0);
-    rimLight.position.set(0.0, 3.0, -3.5);
-    this.scene.add(rimLight);
+    this.rimLight = new THREE.DirectionalLight(0xffffff, 0.5);
+    this.rimLight.position.set(0.0, 2.5, -3.5);
+    this.scene.add(this.rimLight);
+
+    this.lightRadius = Math.hypot(2.5, 3.5);
+    this.lightElevation = 2.2;
 
     // Subtle ground shadow plane
     const shadowFloor = new THREE.Mesh(
@@ -129,6 +138,25 @@ export class StudioScene {
     this.camera.position.set(...spec.position);
     this.controls.target.set(...spec.target);
     this.controls.update();
+  }
+
+  setLightIntensity(intensity: number): void {
+    const clamped = Math.max(0.2, Math.min(2.0, intensity));
+    // Primarily drive the directional key light so contrast and shadows stay readable.
+    this.keyLight.intensity = 2.2 * clamped;
+    const ambientScale = 0.65 + 0.35 * clamped;
+    this.hemiLight.intensity = 0.55 * ambientScale;
+    this.scene.environmentIntensity = 0.35 * ambientScale;
+  }
+
+  setLightAngle(degrees: number): void {
+    // Orbit only the key light around the shirt so highlights and shadows visibly sweep across it.
+    // Default key light sits at ~35.5° (atan2(2.5, 3.5)). Offset so slider 0° matches default.
+    const defaultAngle = Math.atan2(2.5, 3.5);
+    const radians = defaultAngle + (degrees * Math.PI) / 180;
+    const x = Math.sin(radians) * this.lightRadius;
+    const z = Math.cos(radians) * this.lightRadius;
+    this.keyLight.position.set(x, this.lightElevation, z);
   }
 
   renderSnapshot(preset: CameraPreset): string {

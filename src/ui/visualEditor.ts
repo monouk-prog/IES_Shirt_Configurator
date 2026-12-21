@@ -1,4 +1,3 @@
-import yaml from "js-yaml";
 import type { LoadedAsset, ShirtConfig, ValidationIssue } from "../config/schema";
 import type { CameraPreset } from "../scene/studio";
 
@@ -87,7 +86,7 @@ export class VisualEditor {
   private readonly zoneStatusEls = new Map<string, HTMLElement>();
 
   constructor(
-    private readonly readYaml: () => string,
+    private readonly readJson: () => string,
     private readonly onChange: (text: string) => void,
     private readonly onCamera: (preset: CameraPreset) => void,
   ) {
@@ -101,7 +100,7 @@ export class VisualEditor {
     this.fields.disabled = config === null;
     this.status.hidden = config !== null;
     if (!config) {
-      this.statusText.textContent = "Fix the errors in shirt.yaml to continue using the visual editor. Your last preview is kept.";
+      this.statusText.textContent = "Fix the errors in shirt.json to continue using the visual editor. Your last preview is kept.";
       return;
     }
     for (const binding of this.bindings) binding.sync(config);
@@ -133,7 +132,7 @@ export class VisualEditor {
       const previous = select.value;
       select.replaceChildren(new Option("No image", ""));
       for (const path of assets.keys()) select.add(new Option(path.split("/").pop() || path, path));
-      if (previous && !assets.has(previous)) select.add(new Option(`${previous} (referenced in YAML)`, previous));
+      if (previous && !assets.has(previous)) select.add(new Option(`${previous} (referenced in JSON)`, previous));
       select.value = previous;
     }
   }
@@ -144,24 +143,24 @@ export class VisualEditor {
 
   private writeChanges(changes: [string, FieldValue][]): void {
     try {
-      const document: unknown = yaml.load(this.readYaml());
-      if (!isMapping(document)) throw new Error("The YAML root must be a mapping.");
+      const document: unknown = JSON.parse(this.readJson());
+      if (!isMapping(document)) throw new Error("The JSON root must be an object.");
       for (const [path, value] of changes) {
         const keys = path.split(".");
         let parent: ConfigMapping = document;
         for (const key of keys.slice(0, -1)) {
           if (parent[key] === undefined || parent[key] === null) parent[key] = {};
-          if (!isMapping(parent[key])) throw new Error(`Correct ${key} in shirt.yaml first.`);
+          if (!isMapping(parent[key])) throw new Error(`Correct ${key} in shirt.json first.`);
           parent = parent[key];
         }
         parent[keys[keys.length - 1]] = value;
         if (path === "placements.front_left_chest.asset" && parent.type === undefined) parent.type = "image";
       }
-      this.onChange(yaml.dump(document, { lineWidth: -1, noRefs: true, quotingType: '"', forceQuotes: true }));
+      this.onChange(JSON.stringify(document, null, 2) + "\n");
     } catch (error) {
       this.fields.disabled = true;
       this.status.hidden = false;
-      this.statusText.textContent = error instanceof Error ? error.message : "Check shirt.yaml before editing.";
+      this.statusText.textContent = error instanceof Error ? error.message : "Check shirt.json before editing.";
     }
   }
 
@@ -331,10 +330,6 @@ export class VisualEditor {
     const rotationFieldset = element("fieldset", "rotation-fieldset");
     rotationFieldset.append(element("legend", "field-label", "Rotation (°)"));
     const rotation = element("div", "rotation-control");
-    const dial = element("div", "rotation-dial");
-    dial.setAttribute("aria-hidden", "true");
-    dial.title = "Drag to rotate, or use the slider and degree field";
-    dial.append(element("span", "dial-needle"));
     const sliderWrap = element("div", "rotation-slider");
     const slider = element("input");
     slider.id = `rotation-${path}`;
@@ -346,7 +341,7 @@ export class VisualEditor {
     const limits = element("div", "range-limits");
     limits.append(element("span", "", "−180°"), element("span", "", "180°"));
     sliderWrap.append(slider, limits);
-    rotation.append(dial, sliderWrap);
+    rotation.append(sliderWrap);
     const degrees = element("input", "design-input");
     degrees.type = "number";
     degrees.id = `field-${path.replaceAll(".", "-")}-rotation`;
@@ -369,21 +364,6 @@ export class VisualEditor {
       this.write(`${path}.rotation`, value);
     };
     slider.addEventListener("input", () => writeRotation(slider.valueAsNumber));
-    const rotateAtPointer = (event: PointerEvent): void => {
-      if (this.fields.disabled) return;
-      const bounds = dial.getBoundingClientRect();
-      const x = event.clientX - bounds.left - bounds.width / 2;
-      const y = event.clientY - bounds.top - bounds.height / 2;
-      writeRotation(Math.round(-Math.atan2(x, -y) * 180 / Math.PI));
-    };
-    dial.addEventListener("pointerdown", (event) => {
-      if (event.button !== 0 || this.fields.disabled) return;
-      dial.setPointerCapture(event.pointerId);
-      rotateAtPointer(event);
-    });
-    dial.addEventListener("pointermove", (event) => {
-      if (dial.hasPointerCapture(event.pointerId)) rotateAtPointer(event);
-    });
     this.bindings.push({ sync: (config) => {
       const ox = Number(getValue(config, `${path}.offset.x`, 0));
       const oy = Number(getValue(config, `${path}.offset.y`, 0));
@@ -394,7 +374,6 @@ export class VisualEditor {
       const normalized = angle >= -180 && angle <= 180 ? angle : ((angle + 180) % 360 + 360) % 360 - 180;
       slider.value = String(normalized);
       slider.setAttribute("aria-valuetext", `${angle} degrees`);
-      dial.style.setProperty("--angle", `${-angle}deg`);
       degrees.title = "Rotation in degrees; 0 keeps the original orientation";
 
       const parts: string[] = [];
@@ -465,7 +444,7 @@ export class VisualEditor {
       this.colorField(trimGrid, label, `colors.${key}`, fallback);
       if (key === "cuffs") {
         const cuffField = trimGrid.lastElementChild as HTMLElement;
-        cuffField.append(element("p", "field-help cuff-note", "Saved in YAML & export. This model has no separate cuff material to preview it."));
+        cuffField.append(element("p", "field-help cuff-note", "Saved in JSON & export. This model has no separate cuff material to preview it."));
       }
     }
 

@@ -329,7 +329,7 @@ body,
   position: absolute;
   top: 12px;
   left: 14px;
-  max-width: calc(100% - 28px);
+  max-width: calc(100% - 140px);
   padding: 5px 10px;
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.82);
@@ -339,6 +339,92 @@ body,
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.lighting-control {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  z-index: 20;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
+}
+
+.lighting-trigger {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #334155;
+  cursor: pointer;
+  user-select: none;
+}
+
+.lighting-badge {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--primary);
+  background: #edf2fa;
+  border-radius: 999px;
+  padding: 1px 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.lighting-note {
+  font-size: 10px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.lighting-trigger::-webkit-details-marker {
+  display: none;
+}
+
+.lighting-trigger::after {
+  content: " ▾";
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.lighting-control[open] .lighting-trigger {
+  border-bottom: 1px solid var(--border);
+}
+
+.lighting-body {
+  padding: 10px 12px;
+  width: 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lighting-row {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) 40px;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #475569;
+}
+
+.lighting-row output {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.lighting-reset {
+  align-self: flex-start;
+  font-size: 11px;
+  margin-top: 2px;
 }
 
 /* Sidebar */
@@ -379,7 +465,7 @@ body,
   flex-direction: column;
 }
 
-#yaml-editor {
+#json-editor {
   flex: 1;
   min-height: 120px;
   width: 100%;
@@ -806,40 +892,13 @@ input[type="range"] {
 
 .rotation-control {
   display: grid;
-  grid-template-columns: 48px minmax(0, 1fr) 76px;
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr) 76px;
+  gap: 10px;
   align-items: center;
 }
 
 .rotation-control .design-field {
   margin: 0;
-}
-
-.rotation-dial {
-  position: relative;
-  width: 48px;
-  height: 48px;
-  border: 1px solid #cbd5e1;
-  border-radius: 50%;
-  background: radial-gradient(circle, #fff 55%, #e8edf5 57%, #f8fafc 75%);
-  cursor: grab;
-  touch-action: none;
-}
-
-.rotation-dial:active {
-  cursor: grabbing;
-}
-
-.dial-needle {
-  position: absolute;
-  width: 3px;
-  height: 17px;
-  left: calc(50% - 1.5px);
-  top: 7px;
-  border-radius: 3px;
-  background: var(--primary);
-  transform-origin: center bottom;
-  transform: rotate(var(--angle, 0deg));
 }
 
 .range-limits {

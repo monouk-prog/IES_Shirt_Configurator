@@ -1,6 +1,6 @@
 import JSZip from "jszip";
 import { DEFAULT_CONFIG, type LoadedAsset, type ShirtConfig, type ValidationIssue } from "./config/schema";
-import { normalizeAssetPath, parseAndValidateYaml } from "./config/validator";
+import { normalizeAssetPath, parseAndValidateJson } from "./config/validator";
 import { exportProjectBundleZip, exportVotingMockupPng } from "./scene/exporter";
 import { ShirtDecalManager } from "./scene/decalManager";
 import { loadPoloModel, type PoloModelHandle } from "./scene/poloModel";
@@ -19,7 +19,7 @@ const viewportEl = document.getElementById("viewport") as HTMLElement;
 const loadingOverlay = document.getElementById("loading-overlay") as HTMLElement;
 const loadingText = document.getElementById("loading-text") as HTMLElement;
 const modelInfoEl = document.getElementById("model-info") as HTMLElement;
-const yamlEditor = document.getElementById("yaml-editor") as HTMLTextAreaElement;
+const jsonEditor = document.getElementById("json-editor") as HTMLTextAreaElement;
 const assetListEl = document.getElementById("asset-list") as HTMLUListElement;
 const assetsCountEl = document.getElementById("assets-count") as HTMLElement;
 const validationDrawerEl = document.getElementById("validation-drawer") as HTMLDetailsElement;
@@ -32,15 +32,15 @@ const studio = new StudioScene(viewportEl);
 let decalManager: ShirtDecalManager | null = null;
 let poloModel: PoloModelHandle | null = null;
 let currentConfig: ShirtConfig = DEFAULT_CONFIG;
-let defaultYamlText = "";
+let defaultJsonText = "";
 let placementDebug = false;
 const assets = new Map<string, LoadedAsset>();
 let previewTimer = 0;
 const visualEditor = new VisualEditor(
-  () => yamlEditor.value,
+  () => jsonEditor.value,
   (text) => {
-    yamlEditor.value = text;
-    applyYaml();
+    jsonEditor.value = text;
+    applyJson();
   },
   (preset) => setCameraPreset(preset),
 );
@@ -141,7 +141,7 @@ function renderValidationIssues(issues: ValidationIssue[]): void {
     validationTitleEl.textContent = "Validation — All Checks Passed";
     const li = document.createElement("li");
     li.className = "issue issue-ok";
-    li.textContent = "YAML is valid and all 4 mandatory competition zones are populated.";
+    li.textContent = "JSON is valid and all 4 mandatory competition zones are populated.";
     validationListEl.appendChild(li);
     return;
   }
@@ -161,8 +161,8 @@ function renderValidationIssues(issues: ValidationIssue[]): void {
   }
 }
 
-function applyYaml(): void {
-  const { config, issues } = parseAndValidateYaml(yamlEditor.value, assets);
+function applyJson(): void {
+  const { config, issues } = parseAndValidateJson(jsonEditor.value, assets);
   renderValidationIssues(issues);
   visualEditor.sync(config);
   if (!config) return;
@@ -193,22 +193,22 @@ async function ensureDefaultLogoLoaded(): Promise<void> {
 
 async function loadDefaultTemplate(): Promise<void> {
   try {
-    const yamlRes = await fetch("./template/shirt.yaml");
-    if (yamlRes.ok) {
-      defaultYamlText = await yamlRes.text();
-      yamlEditor.value = defaultYamlText;
+    const jsonRes = await fetch("./template/shirt.json");
+    if (jsonRes.ok) {
+      defaultJsonText = await jsonRes.text();
+      jsonEditor.value = defaultJsonText;
     }
   } catch (err) {
-    console.warn("Could not load default shirt.yaml:", err);
+    console.warn("Could not load default shirt.json:", err);
   }
   await ensureDefaultLogoLoaded();
   renderAssetList();
-  applyYaml();
+  applyJson();
 }
 
 async function handleZipUpload(file: File): Promise<void> {
   const zip = await JSZip.loadAsync(file);
-  let yamlContent: string | null = null;
+  let jsonContent: string | null = null;
 
   // Clear previous assets before loading project ZIP
   for (const a of assets.values()) URL.revokeObjectURL(a.url);
@@ -217,27 +217,27 @@ async function handleZipUpload(file: File): Promise<void> {
   const entries = Object.values(zip.files).filter((f) => !f.dir);
   for (const entry of entries) {
     const relPath = entry.name.replace(/^[^/]+\//, (match) => {
-      // Only strip a single top-level wrapper folder if shirt.yaml isn't at root
-      return zip.file("shirt.yaml") ? match : "";
+      // Only strip a single top-level wrapper folder if shirt.json isn't at root
+      return zip.file("shirt.json") ? match : "";
     });
 
-    if (relPath.toLowerCase().endsWith("shirt.yaml") || relPath.toLowerCase().endsWith(".yml")) {
-      yamlContent = await entry.async("text");
+    if (relPath.toLowerCase().endsWith("shirt.json") || relPath.toLowerCase().endsWith(".json")) {
+      jsonContent = await entry.async("text");
     } else if (/\.(svg|png|jpe?g|webp)$/i.test(relPath)) {
       const blob = await entry.async("blob");
       await addAssetFromBlob(relPath, blob);
     }
   }
 
-  if (yamlContent) {
-    yamlEditor.value = yamlContent;
+  if (jsonContent) {
+    jsonEditor.value = jsonContent;
   }
   renderAssetList();
-  applyYaml();
+  applyJson();
 }
 
 async function handleFolderUpload(files: FileList): Promise<void> {
-  let yamlContent: string | null = null;
+  let jsonContent: string | null = null;
 
   for (const a of assets.values()) URL.revokeObjectURL(a.url);
   assets.clear();
@@ -247,33 +247,33 @@ async function handleFolderUpload(files: FileList): Promise<void> {
     // Strip the selected root folder name
     const relPath = rawRel.includes("/") ? rawRel.slice(rawRel.indexOf("/") + 1) : rawRel;
 
-    if (relPath.toLowerCase().endsWith("shirt.yaml") || relPath.toLowerCase().endsWith(".yml")) {
-      yamlContent = await file.text();
+    if (relPath.toLowerCase().endsWith("shirt.json") || relPath.toLowerCase().endsWith(".json")) {
+      jsonContent = await file.text();
     } else if (/\.(svg|png|jpe?g|webp)$/i.test(relPath)) {
       await addAssetFromBlob(relPath, file);
     }
   }
 
-  if (yamlContent) {
-    yamlEditor.value = yamlContent;
+  if (jsonContent) {
+    jsonEditor.value = jsonContent;
   }
   renderAssetList();
-  applyYaml();
+  applyJson();
 }
 
 function wireUI(): void {
-  // Debounced live YAML editor
+  // Debounced live JSON editor
   let debounceTimer = 0;
-  yamlEditor.addEventListener("input", () => {
+  jsonEditor.addEventListener("input", () => {
     visualEditor.sync(null);
     window.clearTimeout(debounceTimer);
-    debounceTimer = window.setTimeout(applyYaml, 180);
+    debounceTimer = window.setTimeout(applyJson, 180);
   });
 
   const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>(".editor-tab"));
   const selectTab = (tab: HTMLButtonElement): void => {
     window.clearTimeout(debounceTimer);
-    applyYaml();
+    applyJson();
     for (const button of tabs) {
       const active = button === tab;
       button.classList.toggle("active", active);
@@ -296,12 +296,44 @@ function wireUI(): void {
     });
   });
 
-  // Jump from visual editor error banner directly to shirt.yaml tab
-  document.getElementById("btn-goto-yaml")?.addEventListener("click", () => {
-    const yamlTab = document.getElementById("tab-yaml") as HTMLButtonElement | null;
-    if (!yamlTab) return;
-    selectTab(yamlTab);
-    yamlEditor.focus();
+  // Jump from visual editor error banner directly to shirt.json tab
+  document.getElementById("btn-goto-json")?.addEventListener("click", () => {
+    const jsonTab = document.getElementById("tab-json") as HTMLButtonElement | null;
+    if (!jsonTab) return;
+    selectTab(jsonTab);
+    jsonEditor.focus();
+  });
+
+  // Studio lighting controls
+  const intensityInput = document.getElementById("light-intensity") as HTMLInputElement;
+  const intensityOutput = document.getElementById("light-intensity-value") as HTMLOutputElement;
+  const angleInput = document.getElementById("light-angle") as HTMLInputElement;
+  const angleOutput = document.getElementById("light-angle-value") as HTMLOutputElement;
+  const lightingBadge = document.getElementById("lighting-badge") as HTMLElement;
+  const resetLightingBtn = document.getElementById("btn-reset-lighting") as HTMLButtonElement;
+  const syncLighting = (): void => {
+    const intensity = intensityInput.valueAsNumber;
+    const angle = angleInput.valueAsNumber;
+    const pct = Math.round(intensity * 100);
+    const deg = Math.round(angle);
+    intensityOutput.value = `${pct}%`;
+    angleOutput.value = `${deg}°`;
+    studio.setLightIntensity(intensity);
+    studio.setLightAngle(angle);
+
+    const changed: string[] = [];
+    if (pct !== 100) changed.push(`${pct}%`);
+    if (deg !== 0) changed.push(`${deg}°`);
+    lightingBadge.hidden = changed.length === 0;
+    lightingBadge.textContent = changed.join(" · ");
+    resetLightingBtn.hidden = changed.length === 0;
+  };
+  intensityInput.addEventListener("input", syncLighting);
+  angleInput.addEventListener("input", syncLighting);
+  resetLightingBtn.addEventListener("click", () => {
+    intensityInput.value = "1";
+    angleInput.value = "0";
+    syncLighting();
   });
 
   // Prevent clicking "+ Add Image" inside the Loaded Assets summary from toggling the drawer
@@ -325,18 +357,19 @@ function wireUI(): void {
   uvBtn.addEventListener("click", () => {
     placementDebug = !placementDebug;
     uvBtn.classList.toggle("active", placementDebug);
+    modelInfoEl.hidden = !placementDebug;
     decalManager?.setShowDebug(placementDebug);
     decalManager?.update(currentConfig, assets);
   });
 
-  // Reset YAML & restore default logo asset
-  document.getElementById("btn-reset-yaml")?.addEventListener("click", async () => {
+  // Reset JSON & restore default logo asset
+  document.getElementById("btn-reset-json")?.addEventListener("click", async () => {
     await ensureDefaultLogoLoaded();
-    if (defaultYamlText) {
-      yamlEditor.value = defaultYamlText;
+    if (defaultJsonText) {
+      jsonEditor.value = defaultJsonText;
     }
     renderAssetList();
-    applyYaml();
+    applyJson();
   });
 
   // Close the topbar More menu when clicking outside
@@ -354,7 +387,7 @@ function wireUI(): void {
     const logo = assets.get(DEFAULT_LOGO_PATH);
     if (logo) templateAssets.set(DEFAULT_LOGO_PATH, logo);
     await exportProjectBundleZip(
-      defaultYamlText || yamlEditor.value,
+      defaultJsonText || jsonEditor.value,
       templateAssets,
       "ip_shirt_template.zip",
     );
@@ -385,14 +418,14 @@ function wireUI(): void {
       await addAssetFromBlob(`assets/${file.name}`, file);
     }
     renderAssetList();
-    applyYaml();
+    applyJson();
     (e.target as HTMLInputElement).value = "";
   });
 
   // Export bundle ZIP
   document.getElementById("btn-export-bundle")?.addEventListener("click", async () => {
     const safeName = (currentConfig.meta?.class_name || "Class").replace(/[^a-z0-9_-]+/gi, "_");
-    await exportProjectBundleZip(yamlEditor.value, assets, `${safeName}_shirt_bundle.zip`);
+    await exportProjectBundleZip(jsonEditor.value, assets, `${safeName}_shirt_bundle.zip`);
   });
 
   // Export 2×2 voting mockup PNG
@@ -403,7 +436,7 @@ function wireUI(): void {
     try {
       window.clearTimeout(debounceTimer);
       window.clearTimeout(previewTimer);
-      applyYaml();
+      applyJson();
       window.clearTimeout(previewTimer);
       decalManager?.update(currentConfig, assets);
       const prevDebug = placementDebug;

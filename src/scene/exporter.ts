@@ -179,15 +179,15 @@ export async function exportVotingMockupPng(
 }
 
 /**
- * Exports the current shirt.yaml and all loaded assets as a reproducible ZIP bundle.
+ * Exports the current shirt.json and all loaded assets as a reproducible ZIP bundle.
  */
 export async function exportProjectBundleZip(
-  yamlText: string,
+  jsonText: string,
   assets: Map<string, LoadedAsset>,
   filename = "shirt_config_bundle.zip",
 ): Promise<void> {
   const zip = new JSZip();
-  zip.file("shirt.yaml", yamlText);
+  zip.file("shirt.json", jsonText);
   for (const [path, asset] of assets.entries()) {
     zip.file(path, asset.blob);
   }
