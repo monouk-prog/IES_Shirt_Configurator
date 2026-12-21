@@ -304,35 +304,98 @@ function wireUI(): void {
     jsonEditor.focus();
   });
 
-  // Studio lighting controls
+  // Theme palette switcher + 3D backdrop & lighting controls
+  const THEMES = [
+    { id: "warm", label: "Warm", backdrop: "#EAE6DF" },
+    { id: "slate", label: "Slate", backdrop: "#E5EAF0" },
+    { id: "dark", label: "Dark", backdrop: "#1F232B" },
+  ] as const;
+  type ThemeId = (typeof THEMES)[number]["id"];
+
+  const themeBtn = document.getElementById("btn-theme-toggle") as HTMLButtonElement;
+  const bgPicker = document.getElementById("bg-color-picker") as HTMLInputElement;
+  const bgOutput = document.getElementById("bg-color-value") as HTMLOutputElement;
   const intensityInput = document.getElementById("light-intensity") as HTMLInputElement;
   const intensityOutput = document.getElementById("light-intensity-value") as HTMLOutputElement;
   const angleInput = document.getElementById("light-angle") as HTMLInputElement;
   const angleOutput = document.getElementById("light-angle-value") as HTMLOutputElement;
   const lightingBadge = document.getElementById("lighting-badge") as HTMLElement;
   const resetLightingBtn = document.getElementById("btn-reset-lighting") as HTMLButtonElement;
-  const syncLighting = (): void => {
-    const intensity = intensityInput.valueAsNumber;
-    const angle = angleInput.valueAsNumber;
-    const pct = Math.round(intensity * 100);
-    const deg = Math.round(angle);
-    intensityOutput.value = `${pct}%`;
-    angleOutput.value = `${deg}°`;
-    studio.setLightIntensity(intensity);
-    studio.setLightAngle(angle);
 
+  let currentThemeIndex = 0;
+  let customBackdrop: string | null = null;
+
+  const activeTheme = () => THEMES[currentThemeIndex];
+  const syncSceneBadge = (): void => {
+    const pct = Math.round(intensityInput.valueAsNumber * 100);
+    const deg = Math.round(angleInput.valueAsNumber);
     const changed: string[] = [];
     if (pct !== 100) changed.push(`${pct}%`);
     if (deg !== 0) changed.push(`${deg}°`);
+    if (customBackdrop) changed.push(customBackdrop.toUpperCase());
     lightingBadge.hidden = changed.length === 0;
     lightingBadge.textContent = changed.join(" · ");
     resetLightingBtn.hidden = changed.length === 0;
   };
+
+  const applyBackdrop = (hex: string): void => {
+    const upper = hex.toUpperCase();
+    bgPicker.value = hex.toLowerCase();
+    bgOutput.value = upper;
+    studio.setBackgroundColor(hex);
+    viewportEl.style.background = hex;
+  };
+
+  const applyTheme = (id: ThemeId): void => {
+    const idx = Math.max(0, THEMES.findIndex((t) => t.id === id));
+    currentThemeIndex = idx;
+    const theme = activeTheme();
+    document.documentElement.dataset.theme = theme.id;
+    themeBtn.textContent = `Theme: ${theme.label}`;
+    try {
+      window.localStorage.setItem("ip-shirt-theme", theme.id);
+    } catch {
+      // Ignore storage errors in private/restricted browsers
+    }
+    if (!customBackdrop) applyBackdrop(theme.backdrop);
+    syncSceneBadge();
+  };
+
+  const savedTheme = (() => {
+    try {
+      return window.localStorage.getItem("ip-shirt-theme") as ThemeId | null;
+    } catch {
+      return null;
+    }
+  })();
+  applyTheme(savedTheme && THEMES.some((t) => t.id === savedTheme) ? savedTheme : "warm");
+
+  themeBtn.addEventListener("click", () => {
+    const next = THEMES[(currentThemeIndex + 1) % THEMES.length];
+    applyTheme(next.id);
+  });
+
+  const syncLighting = (): void => {
+    const intensity = intensityInput.valueAsNumber;
+    const angle = angleInput.valueAsNumber;
+    intensityOutput.value = `${Math.round(intensity * 100)}%`;
+    angleOutput.value = `${Math.round(angle)}°`;
+    studio.setLightIntensity(intensity);
+    studio.setLightAngle(angle);
+    syncSceneBadge();
+  };
   intensityInput.addEventListener("input", syncLighting);
   angleInput.addEventListener("input", syncLighting);
+  bgPicker.addEventListener("input", () => {
+    customBackdrop = bgPicker.value.toUpperCase();
+    applyBackdrop(customBackdrop);
+    syncSceneBadge();
+  });
   resetLightingBtn.addEventListener("click", () => {
     intensityInput.value = "1";
     angleInput.value = "0";
+    customBackdrop = null;
+    applyBackdrop(activeTheme().backdrop);
     syncLighting();
   });
 

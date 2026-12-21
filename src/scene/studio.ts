@@ -49,9 +49,9 @@ export class StudioScene {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     container.appendChild(this.renderer.domElement);
 
-    // Clean light studio scene
+    // Clean warm gallery studio scene
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0xf1f5f9);
+    this.scene.background = new THREE.Color(0xeae6df);
 
     // Soft studio PBR environment using RoomEnvironment
     const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
@@ -138,6 +138,10 @@ export class StudioScene {
     this.camera.position.set(...spec.position);
     this.controls.target.set(...spec.target);
     this.controls.update();
+  }
+
+  setBackgroundColor(hex: string): void {
+    this.scene.background = new THREE.Color(hex);
   }
 
   setLightIntensity(intensity: number): void {

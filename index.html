@@ -16,6 +16,10 @@
           </div>
         </div>
         <div class="topbar-actions">
+          <button id="btn-theme-toggle" type="button" class="btn btn-secondary btn-theme" title="Switch UI color palette">
+            Theme: Warm
+          </button>
+          <span class="topbar-divider" aria-hidden="true"></span>
           <div class="topbar-group" role="group" aria-label="Import project">
             <label class="btn btn-secondary file-btn" title="Open a shirt ZIP bundle containing shirt.json and assets">
               Open ZIP
@@ -66,7 +70,7 @@
           <div class="model-info" id="model-info" hidden></div>
           <details class="lighting-control" id="lighting-control">
             <summary class="lighting-trigger" id="lighting-trigger">
-              <span>Lighting</span>
+              <span>Scene</span>
               <span id="lighting-badge" class="lighting-badge" hidden></span>
             </summary>
             <div class="lighting-body">
@@ -80,8 +84,15 @@
                 <input id="light-angle" type="range" min="-180" max="180" step="1" value="0" />
                 <output id="light-angle-value" for="light-angle">0°</output>
               </label>
+              <label class="lighting-row lighting-bg-row" for="bg-color-picker">
+                <span>Backdrop</span>
+                <span class="bg-color-controls">
+                  <input id="bg-color-picker" type="color" class="scene-color-picker" value="#eae6df" aria-label="3D background color" />
+                  <output id="bg-color-value" for="bg-color-picker">#EAE6DF</output>
+                </span>
+              </label>
               <p class="lighting-note">Affects live view and PNG export.</p>
-              <button id="btn-reset-lighting" type="button" class="btn-link lighting-reset" hidden>Reset lighting</button>
+              <button id="btn-reset-lighting" type="button" class="btn-link lighting-reset" hidden>Reset scene</button>
             </div>
           </details>
         </section>
