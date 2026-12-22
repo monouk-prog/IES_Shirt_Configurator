@@ -1591,6 +1591,145 @@ input[type="range"]:active::-moz-range-thumb {
   text-align: center;
 }
 
+.zone-layout-box {
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.zone-layout-toggle {
+  margin: 0;
+  font-weight: 600;
+}
+
+.zone-layout-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.zone-align-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.zone-align-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.zone-align-bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.zone-align-btn {
+  padding: 5px 4px;
+  font-size: 11px;
+  text-align: center;
+}
+
+.zone-pad-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.figma-pad-cross {
+  display: grid;
+  grid-template-columns: 1fr 22px 1fr;
+  grid-template-rows: auto auto auto;
+  gap: 4px;
+  align-items: center;
+  justify-items: center;
+}
+
+.figma-pad-cell {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  max-width: 84px;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  cursor: text;
+}
+
+.figma-pad-cell:focus-within {
+  border-color: var(--accent);
+}
+
+.figma-pad-cell.is-top {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 66px;
+}
+
+.figma-pad-cell.is-left {
+  grid-column: 1;
+  grid-row: 2;
+  justify-self: end;
+}
+
+.figma-pad-cell.is-right {
+  grid-column: 3;
+  grid-row: 2;
+  justify-self: start;
+}
+
+.figma-pad-cell.is-bottom {
+  grid-column: 2;
+  grid-row: 3;
+  min-width: 66px;
+}
+
+.figma-pad-center {
+  grid-column: 2;
+  grid-row: 2;
+  width: 18px;
+  height: 14px;
+  border: 1px dashed var(--border-strong, var(--border));
+  border-radius: 2px;
+  background: var(--surface-sunken);
+}
+
+.figma-pad-tag {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 600;
+  color: var(--muted);
+  user-select: none;
+}
+
+.figma-pad-input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-align: right;
+  padding: 2px 0;
+  outline: none;
+}
+
+.block-offset-x[readonly],
+.block-offset-y[readonly] {
+  opacity: 0.7;
+  cursor: default;
+}
+
+.zone-freeform-hint {
+  margin: 0;
+}
+
 .block-card {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);

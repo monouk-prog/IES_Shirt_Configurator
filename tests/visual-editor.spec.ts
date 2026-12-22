@@ -130,12 +130,26 @@ test("each area has independent positions, rotation (.slider-num-wrap), scale, a
   }
 });
 
-test("unified block editor supports adding, reordering, and confirming text edits", async ({ page }) => {
+test("unified block editor supports adding, reordering, and auto-layout / freeform toggle", async ({ page }) => {
   await page.locator("#placement-zone").selectOption("back");
   const panel = page.locator('[data-zone="back"]');
   const initialCount = await panel.locator(".block-card").count();
   expect(initialCount).toBeGreaterThanOrEqual(2);
   await expect(panel.locator(".block-drag-handle").first()).toBeVisible();
+
+  // Auto layout toggle starts ON; switching OFF converts positions to center-origin freeform coordinates
+  const autoToggle = page.locator("#toggle-layout-back");
+  await expect(autoToggle).toBeChecked();
+  await panel.locator("#field-back-padding_top").fill("12");
+  await panel.getByRole("button", { name: "Top", exact: true }).click();
+  expect((await readConfig(page)).placements.back).toMatchObject({ padding_top: 12, align_v: "top" });
+
+  await autoToggle.uncheck();
+  const freeformConfig = await readConfig(page);
+  expect(freeformConfig.placements.back.auto_layout).toBe(false);
+  expect(typeof freeformConfig.placements.back.blocks[0].offset.y).toBe("number");
+  await autoToggle.check();
+  expect((await readConfig(page)).placements.back.auto_layout).toBe(true);
 
   await panel.getByRole("button", { name: "+ Add text box", exact: true }).click();
   await expect(panel.locator(".block-card")).toHaveCount(initialCount + 1);

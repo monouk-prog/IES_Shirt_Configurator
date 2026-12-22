@@ -99,7 +99,26 @@ function validateStructure(document: Record<string, unknown>, issues: Validation
     if (zone === "front_left_chest" && type !== undefined && !["image", "text", "both"].includes(String(type))) {
       issues.push({ level: "error", path: `${path}.type`, message: "Choose image, text, or both." });
     }
-    for (const number of ["scale", "rotation", "size", "gap"]) check(`${path}.${number}`, "number");
+    for (const number of ["scale", "rotation", "size", "gap", "padding", "padding_top", "padding_right", "padding_bottom", "padding_left"]) {
+      check(`${path}.${number}`, "number");
+    }
+    check(`${path}.auto_layout`, "boolean");
+    check(`${path}.align_h`, "string");
+    check(`${path}.align_v`, "string");
+    const alignH = valueAt(`${path}.align_h`);
+    if (alignH !== undefined && !["left", "center", "right"].includes(String(alignH))) {
+      issues.push({ level: "error", path: `${path}.align_h`, message: "Choose left, center, or right." });
+    }
+    const alignV = valueAt(`${path}.align_v`);
+    if (alignV !== undefined && !["top", "center", "bottom"].includes(String(alignV))) {
+      issues.push({ level: "error", path: `${path}.align_v`, message: "Choose top, center, or bottom." });
+    }
+    for (const pk of ["padding", "padding_top", "padding_right", "padding_bottom", "padding_left"]) {
+      const pv = valueAt(`${path}.${pk}`);
+      if (typeof pv === "number" && (pv < 0 || pv > 45)) {
+        issues.push({ level: "error", path: `${path}.${pk}`, message: "Use a padding between 0 and 45%." });
+      }
+    }
     check(`${path}.offset`, "mapping", true);
     check(`${path}.offset.x`, "number");
     check(`${path}.offset.y`, "number");

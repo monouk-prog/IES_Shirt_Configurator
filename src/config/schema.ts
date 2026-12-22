@@ -106,6 +106,20 @@ export interface LineBlock {
 export type ZoneBlock = TextBlock | ImageBlock | LineBlock;
 
 export interface ZonePlacement {
+  /** When true (default), blocks stack automatically using padding, gap, and zone alignment.
+   *  When false, each block uses freeform offset (x, y) measured from the UV map center (0, 0). */
+  auto_layout?: boolean;
+  /** Uniform safe-area padding fallback (%) in auto_layout mode (0..45, default 6). */
+  padding?: number;
+  /** Figma-style per-side padding (%) pushing objects inward from each edge (0..45). */
+  padding_top?: number;
+  padding_right?: number;
+  padding_bottom?: number;
+  padding_left?: number;
+  /** Horizontal alignment inside the zone when auto_layout is enabled. */
+  align_h?: "left" | "center" | "right";
+  /** Vertical alignment inside the zone when auto_layout is enabled. */
+  align_v?: "top" | "center" | "bottom";
   /** Top-down gap (px) between stacked blocks in this area. */
   gap?: number;
   /** Unified ordered list of content blocks. */

@@ -49,6 +49,16 @@ const visualEditor = new VisualEditor(
     applyJson(true);
   },
   (preset) => setCameraPreset(preset),
+  (zoneKey) => {
+    if (!decalManager) return [];
+    const zone = currentConfig.placements?.[zoneKey as keyof ShirtConfig["placements"]];
+    if (!zone) return [];
+    return decalManager.computeAutoLayoutOffsets(
+      zoneKey as "front_left_chest" | "back" | "left_sleeve" | "right_sleeve",
+      zone,
+      assets,
+    );
+  },
 );
 
 function setCameraPreset(preset: CameraPreset): void {

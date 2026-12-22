@@ -280,6 +280,7 @@ export class VisualEditor {
     private readonly readJson: () => string,
     private readonly onChange: (text: string) => void,
     private readonly onCamera: (preset: CameraPreset) => void,
+    private readonly computeFreeformOffsets?: (zoneKey: string) => Array<{ x: number; y: number }>,
   ) {
     document.getElementById("design-form")!.addEventListener("submit", (event) => event.preventDefault());
     this.buildDesignDetails();
@@ -1546,6 +1547,50 @@ export class VisualEditor {
   }
 
   private buildBlockZone(panel: HTMLElement, path: string, zoneKey: string): void {
+    // Tonal layout box: Auto layout (padding, spacing, alignment) vs Freeform center-origin (x, y)
+    const layoutBox = element("div", "trim-options-box zone-layout-box");
+    const layoutToggleRow = element("label", "toggle-row zone-layout-toggle");
+    const layoutToggle = element("input");
+    layoutToggle.type = "checkbox";
+    layoutToggle.id = `toggle-layout-${zoneKey}`;
+    layoutToggle.checked = true;
+    layoutToggleRow.append(layoutToggle, element("span", "", "Auto layout (padding, spacing & align)"));
+    layoutBox.append(layoutToggleRow);
+
+    const autoControls = element("div", "zone-layout-controls");
+    // Figma-style 4-side padding cross (Top / Right / Bottom / Left) pushing objects inward from each edge
+    const padSection = element("div", "zone-pad-section");
+    padSection.append(element("span", "field-label", "Padding (%)"));
+    const padCross = element("div", "figma-pad-cross");
+    const makePadInput = (side: "top" | "right" | "bottom" | "left", short: string, label: string) => {
+      const wrap = element("label", `figma-pad-cell is-${side}`);
+      wrap.title = `${label} padding (%)`;
+      wrap.append(element("span", "figma-pad-tag", short));
+      const input = element("input", "figma-pad-input");
+      input.type = "number";
+      input.id = `field-${zoneKey}-padding_${side}`;
+      input.min = "0";
+      input.max = "45";
+      input.step = "1";
+      input.value = "6";
+      input.setAttribute("aria-label", `${zoneKey} ${label.toLowerCase()} padding`);
+      input.addEventListener("input", () => {
+        if (input.value !== "" && Number.isFinite(input.valueAsNumber)) {
+          this.write(`${path}.padding_${side}`, Math.max(0, Math.min(45, input.valueAsNumber)));
+        }
+      });
+      wrap.append(input);
+      return { wrap, input };
+    };
+    const padTopIn = makePadInput("top", "T", "Top");
+    const padRightIn = makePadInput("right", "R", "Right");
+    const padBottomIn = makePadInput("bottom", "B", "Bottom");
+    const padLeftIn = makePadInput("left", "L", "Left");
+    const padCenterBox = element("div", "figma-pad-center");
+    padCenterBox.setAttribute("aria-hidden", "true");
+    padCross.append(padTopIn.wrap, padLeftIn.wrap, padCenterBox, padRightIn.wrap, padBottomIn.wrap);
+    padSection.append(padCross);
+
     const gapRow = element("label", "block-gap-row");
     gapRow.htmlFor = `field-${zoneKey}-gap`;
     const gapLabel = element("span", "field-label", "Spacing between blocks (px)");
@@ -1556,7 +1601,66 @@ export class VisualEditor {
     gapInput.max = "200";
     gapInput.step = "2";
     gapRow.append(gapLabel, gapInput);
-    panel.append(gapRow);
+
+    const alignGrid = element("div", "zone-align-grid");
+    const hAlignGroup = element("div", "zone-align-group");
+    hAlignGroup.append(element("span", "field-label", "Horizontal"));
+    const hAlignBar = element("div", "zone-align-bar");
+    const hAlignBtns = new Map<"left" | "center" | "right", HTMLButtonElement>();
+    for (const [val, label] of [["left", "Left"], ["center", "Center"], ["right", "Right"]] as const) {
+      const btn = element("button", "grad-preset-btn zone-align-btn", label);
+      btn.type = "button";
+      btn.addEventListener("click", () => this.write(`${path}.align_h`, val));
+      hAlignBtns.set(val, btn);
+      hAlignBar.append(btn);
+    }
+    hAlignGroup.append(hAlignBar);
+
+    const vAlignGroup = element("div", "zone-align-group");
+    vAlignGroup.append(element("span", "field-label", "Vertical"));
+    const vAlignBar = element("div", "zone-align-bar");
+    const vAlignBtns = new Map<"top" | "center" | "bottom", HTMLButtonElement>();
+    for (const [val, label] of [["top", "Top"], ["center", "Center"], ["bottom", "Bottom"]] as const) {
+      const btn = element("button", "grad-preset-btn zone-align-btn", label);
+      btn.type = "button";
+      btn.addEventListener("click", () => this.write(`${path}.align_v`, val));
+      vAlignBtns.set(val, btn);
+      vAlignBar.append(btn);
+    }
+    vAlignGroup.append(vAlignBar);
+    alignGrid.append(hAlignGroup, vAlignGroup);
+
+    autoControls.append(padSection, alignGrid, gapRow);
+    const freeformHint = element(
+      "p",
+      "field-help zone-freeform-hint",
+      "Freeform mode — each block's X and Y are measured from the center of the UV map (0, 0). Rotation & scale still work.",
+    );
+    freeformHint.hidden = true;
+    layoutBox.append(autoControls, freeformHint);
+    panel.append(layoutBox);
+
+    let isAutoLayout = true;
+    layoutToggle.addEventListener("change", () => {
+      const nextAuto = layoutToggle.checked;
+      if (!nextAuto && isAutoLayout && this.computeFreeformOffsets && currentBlocks.length > 0) {
+        // Convert each block's current stacked position into real center-origin (x, y) coordinates so nothing jumps
+        const offsets = this.computeFreeformOffsets(zoneKey);
+        const converted = currentBlocks.map((block, i) => {
+          if (block.type === "line") return block;
+          const off = offsets[i];
+          if (!off) return block;
+          return { ...block, offset: { x: off.x, y: off.y } };
+        });
+        currentBlocks = converted;
+        this.writeChanges([
+          [`${path}.auto_layout`, false],
+          [`${path}.blocks`, converted],
+        ]);
+      } else {
+        this.write(`${path}.auto_layout`, nextAuto);
+      }
+    });
 
     const blocksList = element("div", "blocks-list");
     panel.append(blocksList);
@@ -1740,23 +1844,74 @@ export class VisualEditor {
 
     this.bindings.push({
       sync: (config) => {
+        const autoLayout = getValue(config, `${path}.auto_layout`, true) !== false;
+        isAutoLayout = autoLayout;
+        if (document.activeElement !== layoutToggle) layoutToggle.checked = autoLayout;
+        autoControls.hidden = !autoLayout;
+        freeformHint.hidden = autoLayout;
+
+        const basePad = Number(getValue(config, `${path}.padding`, 6));
+        const safeBasePad = Number.isFinite(basePad) ? Math.max(0, Math.min(45, basePad)) : 6;
+        const syncPad = (input: HTMLInputElement, side: string): void => {
+          const raw = getValue(config, `${path}.padding_${side}`, safeBasePad);
+          const v = Number(raw);
+          const clamped = Number.isFinite(v) ? Math.max(0, Math.min(45, v)) : safeBasePad;
+          if (document.activeElement !== input && input.value !== String(clamped)) {
+            input.value = String(clamped);
+          }
+        };
+        syncPad(padTopIn.input, "top");
+        syncPad(padRightIn.input, "right");
+        syncPad(padBottomIn.input, "bottom");
+        syncPad(padLeftIn.input, "left");
+
+        const alignH = String(getValue(config, `${path}.align_h`, "center") ?? "center");
+        for (const [val, btn] of hAlignBtns) {
+          btn.classList.toggle("active", val === alignH);
+          btn.setAttribute("aria-pressed", String(val === alignH));
+        }
+        const alignV = String(getValue(config, `${path}.align_v`, "center") ?? "center");
+        for (const [val, btn] of vAlignBtns) {
+          btn.classList.toggle("active", val === alignV);
+          btn.setAttribute("aria-pressed", String(val === alignV));
+        }
+
         const rawGap = Number(getValue(config, `${path}.gap`, 20));
         if (document.activeElement !== gapInput) gapInput.value = String(Number.isFinite(rawGap) ? rawGap : 20);
 
         const rawBlocks = getValue(config, `${path}.blocks`, null);
         const blocks: ZoneBlock[] = Array.isArray(rawBlocks) ? rawBlocks as ZoneBlock[] : [];
         currentBlocks = blocks;
+        gapRow.hidden = !autoLayout || blocks.length < 2;
 
         if (structureSignature(blocks) !== renderedSig || blocks.length !== blocksList.children.length) {
           renderBlockCards(blocks);
         } else {
           // Update existing block cards in place to avoid stalling active inputs/sliders
+          const computedOffsets = autoLayout && this.computeFreeformOffsets
+            ? this.computeFreeformOffsets(zoneKey)
+            : null;
           blocks.forEach((block, i) => {
             const card = blocksList.children[i] as HTMLElement | undefined;
             if (!card) return;
+            const oxInput = card.querySelector<HTMLInputElement>(".block-offset-x");
+            const oyInput = card.querySelector<HTMLInputElement>(".block-offset-y");
+            const isDirtyText = block.type === "text" && card.querySelector(".block-card-body")?.classList.contains("is-dirty");
+            if (!isDirtyText && (oxInput || oyInput)) {
+              const displayX = computedOffsets?.[i]?.x ?? (block.type !== "line" ? (block.offset?.x ?? 0) : 0);
+              const displayY = computedOffsets?.[i]?.y ?? (block.type !== "line" ? (block.offset?.y ?? 0) : 0);
+              if (oxInput && document.activeElement !== oxInput && oxInput.value !== String(displayX)) {
+                oxInput.value = String(displayX);
+              }
+              if (oyInput && document.activeElement !== oyInput && oyInput.value !== String(displayY)) {
+                oyInput.value = String(displayY);
+              }
+              if (oxInput) oxInput.readOnly = autoLayout;
+              if (oyInput) oyInput.readOnly = autoLayout;
+            }
             if (block.type === "text") {
               // Don't overwrite local unapplied draft while the user is editing this block.
-              if (card.querySelector(".block-card-body")?.classList.contains("is-dirty")) return;
+              if (isDirtyText) return;
               const textarea = card.querySelector<HTMLTextAreaElement>(".block-textarea");
               const fullText = (block.spans ?? []).map((s) => s.text).join("");
               if (textarea && document.activeElement !== textarea && textarea.value !== fullText) {
@@ -2100,19 +2255,20 @@ export class VisualEditor {
     const offsetDetails = element("details", "block-offset-details");
     offsetDetails.append(element("summary", "block-offset-summary", "Offset & rotation"));
     const offsetGrid = element("div", "field-grid");
-    const oxIn = element("input", "design-input");
+    const oxIn = element("input", "design-input block-offset-x");
     oxIn.type = "number";
     oxIn.step = "any";
     oxIn.value = String(draft.offset?.x ?? 0);
     oxIn.placeholder = "X";
     oxIn.setAttribute("aria-label", "Block X offset");
-    const oyIn = element("input", "design-input");
+    const oyIn = element("input", "design-input block-offset-y");
     oyIn.type = "number";
     oyIn.step = "any";
     oyIn.value = String(draft.offset?.y ?? 0);
     oyIn.placeholder = "Y";
     oyIn.setAttribute("aria-label", "Block Y offset");
     const updateOffset = (): void => {
+      if (oxIn.readOnly || oyIn.readOnly) return;
       draft = {
         ...draft,
         offset: {
@@ -2220,17 +2376,18 @@ export class VisualEditor {
     const offsetDetails = element("details", "block-offset-details");
     offsetDetails.append(element("summary", "block-offset-summary", "Offset nudge"));
     const offsetGrid = element("div", "field-grid");
-    const oxIn = element("input", "design-input");
+    const oxIn = element("input", "design-input block-offset-x");
     oxIn.type = "number";
     oxIn.step = "any";
     oxIn.value = String(initial.offset?.x ?? 0);
     oxIn.placeholder = "X";
-    const oyIn = element("input", "design-input");
+    const oyIn = element("input", "design-input block-offset-y");
     oyIn.type = "number";
     oyIn.step = "any";
     oyIn.value = String(initial.offset?.y ?? 0);
     oyIn.placeholder = "Y";
     const updateOffset = (): void => {
+      if (oxIn.readOnly || oyIn.readOnly) return;
       const blk = getBlock();
       onUpdate({
         ...blk,

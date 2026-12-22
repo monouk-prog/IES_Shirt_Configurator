@@ -169,11 +169,19 @@ export class ShirtDecalManager {
     const ctx = canvas.getContext("2d")!;
     const blocks = (zone.blocks ?? []).filter((b): b is ZoneBlock => b && b.type !== "line");
 
-    // Shared inner safe-area padding across all 4 zones (clips overflow, never auto-resizes content)
-    const padX = canvas.width * ZONE_PAD_RATIO;
-    const padY = canvas.height * ZONE_PAD_RATIO;
-    const innerW = canvas.width - padX * 2;
-    const innerH = canvas.height - padY * 2;
+    const basePadPct = zone.padding ?? ZONE_PAD_RATIO * 100;
+    const clampPad = (v: number | undefined): number => Math.max(0, Math.min(45, v ?? basePadPct)) / 100;
+    const autoLayout = zone.auto_layout !== false;
+    const alignH = zone.align_h ?? "center";
+    const alignV = zone.align_v ?? "center";
+
+    // Figma-style per-side padding in auto layout mode; full canvas in freeform mode
+    const padTop = autoLayout ? canvas.height * clampPad(zone.padding_top) : 0;
+    const padRight = autoLayout ? canvas.width * clampPad(zone.padding_right) : 0;
+    const padBottom = autoLayout ? canvas.height * clampPad(zone.padding_bottom) : 0;
+    const padLeft = autoLayout ? canvas.width * clampPad(zone.padding_left) : 0;
+    const innerW = Math.max(1, canvas.width - padLeft - padRight);
+    const innerH = Math.max(1, canvas.height - padTop - padBottom);
 
     // Unified scale factor proportional to canvas width across all zones
     const unitScale = canvas.width / 512;
@@ -226,26 +234,33 @@ export class ShirtDecalManager {
       return { lines, lineHeights, totalH, maxLineW };
     };
 
-    const drawTextBlock = (block: TextBlock, measured: ReturnType<typeof measureTextBlock>, topY: number, maxW: number): void => {
-      const ox = (block.offset?.x ?? 0) * unitScale * 0.5;
-      const oy = -(block.offset?.y ?? 0) * unitScale * 0.5;
+    // Draw a text block centered at `(centerX, centerY)` (or aligned inside innerW in auto layout).
+    const drawTextBlock = (
+      block: TextBlock,
+      measured: ReturnType<typeof measureTextBlock>,
+      boxTopY: number,
+      maxW: number,
+      boxCenterX: number,
+      useZoneAlign: boolean,
+    ): void => {
       const align = block.align ?? "center";
       ctx.textBaseline = "middle";
       ctx.textAlign = "left";
-      let y = topY + oy;
+      let y = boxTopY;
       measured.lines.forEach((line, lineIdx) => {
         const lineH = measured.lineHeights[lineIdx];
         const lineW = line.reduce((sum, s) => sum + s.width, 0);
-        const startLeft = padX;
-        let x = startLeft + ox;
-        if (align === "center") x = canvas.width / 2 - lineW / 2 + ox;
-        else if (align === "right") x = startLeft + maxW - lineW + ox;
+        const startLeft = useZoneAlign ? boxCenterX - maxW / 2 : boxCenterX - measured.maxLineW / 2;
+        const effectiveW = useZoneAlign ? maxW : measured.maxLineW;
+        let x = startLeft;
+        if (align === "center") x = boxCenterX - lineW / 2;
+        else if (align === "right") x = startLeft + effectiveW - lineW;
 
-        if (align === "justify" && lineIdx < measured.lines.length - 1 && lineW < maxW * 0.96) {
+        if (align === "justify" && lineIdx < measured.lines.length - 1 && lineW < effectiveW * 0.96) {
           const fullText = line.map((s) => s.text).join("");
           const spaces = (fullText.match(/\s+/g) ?? []).length;
-          const extraPerSpace = spaces > 0 ? (maxW - lineW) / spaces : 0;
-          x = startLeft + ox;
+          const extraPerSpace = spaces > 0 ? (effectiveW - lineW) / spaces : 0;
+          x = startLeft;
           for (const seg of line) {
             ctx.font = seg.font;
             ctx.fillStyle = seg.color;
@@ -270,7 +285,7 @@ export class ShirtDecalManager {
 
     // Fixed base box per image block (independent of block count), strictly scaled by user's Scale.
     // Calibrated so previous logo scale 0.76 renders at scale 1.0 (0.72 * 0.76 = 0.5472).
-    const fixedImgBase = Math.min(innerW, innerH) * 0.5472;
+    const fixedImgBase = Math.min(canvas.width * (1 - ZONE_PAD_RATIO * 2), canvas.height * (1 - ZONE_PAD_RATIO * 2)) * 0.5472;
     const measuredBlocks: Array<{
       block: ZoneBlock;
       width: number;
@@ -301,54 +316,62 @@ export class ShirtDecalManager {
       Math.max(0, measuredBlocks.length - 1) * gapPx;
 
     let cursorY = (canvas.height - totalStackH) / 2;
+    if (autoLayout) {
+      if (alignV === "top") cursorY = padTop;
+      else if (alignV === "bottom") cursorY = canvas.height - padBottom - totalStackH;
+      else cursorY = padTop + (innerH - totalStackH) / 2;
+    }
     let isOutOfBounds = false;
 
-    // Clip all block rendering strictly to the padded safe area (never auto-shrinks content)
+    // Clip to safe-area padding only when auto layout is enabled; in freeform mode allow full canvas
     ctx.save();
-    ctx.beginPath();
-    ctx.rect(padX, padY, innerW, innerH);
-    ctx.clip();
+    if (autoLayout) {
+      ctx.beginPath();
+      ctx.rect(padLeft, padTop, innerW, innerH);
+      ctx.clip();
+    }
 
     for (const item of measuredBlocks) {
+      const ox = ((item.block as TextBlock | ImageBlock).offset?.x ?? 0) * unitScale * 0.5;
+      const oy = -((item.block as TextBlock | ImageBlock).offset?.y ?? 0) * unitScale * 0.5;
+
+      let baseCx = canvas.width / 2;
+      let baseCy = canvas.height / 2;
+      if (autoLayout) {
+        if (alignH === "left") baseCx = padLeft + item.width / 2;
+        else if (alignH === "right") baseCx = canvas.width - padRight - item.width / 2;
+        else baseCx = padLeft + innerW / 2;
+        baseCy = cursorY + item.height / 2;
+      }
+
+      const cx = baseCx + ox;
+      const cy = baseCy + oy;
+
+      if (
+        cx - item.width / 2 < padLeft - 2 ||
+        cx + item.width / 2 > padLeft + innerW + 2 ||
+        cy - item.height / 2 < padTop - 2 ||
+        cy + item.height / 2 > padTop + innerH + 2
+      ) {
+        isOutOfBounds = true;
+      }
+
       if (item.block.type === "text" && item.text) {
         const textBlock = item.block as TextBlock;
-        const ox = (textBlock.offset?.x ?? 0) * unitScale * 0.5;
-        const oy = -(textBlock.offset?.y ?? 0) * unitScale * 0.5;
-        const cx = canvas.width / 2 + ox;
-        const cy = cursorY + item.height / 2 + oy;
-
-        if (
-          cx - item.width / 2 < padX - 2 ||
-          cx + item.width / 2 > padX + innerW + 2 ||
-          cy - item.height / 2 < padY - 2 ||
-          cy + item.height / 2 > padY + innerH + 2
-        ) {
-          isOutOfBounds = true;
-        }
-
         const rotDeg = textBlock.rotation ?? 0;
+        const textBoxTop = cy - item.height / 2;
         if (rotDeg !== 0) {
           ctx.save();
           ctx.translate(cx, cy);
           ctx.rotate((rotDeg * Math.PI) / 180);
           ctx.translate(-cx, -cy);
-          drawTextBlock(textBlock, item.text, cursorY, innerW);
+          drawTextBlock(textBlock, item.text, textBoxTop, item.width, cx, false);
           ctx.restore();
         } else {
-          drawTextBlock(textBlock, item.text, cursorY, innerW);
+          drawTextBlock(textBlock, item.text, textBoxTop, item.width, cx, false);
         }
       } else if (item.block.type === "image" && item.asset) {
         const imgBlock = item.block as ImageBlock;
-        const cx = canvas.width / 2 + (imgBlock.offset?.x ?? 0) * unitScale * 0.5;
-        const cy = cursorY + item.height / 2 - (imgBlock.offset?.y ?? 0) * unitScale * 0.5;
-        if (
-          cx - item.width / 2 < padX - 2 ||
-          cx + item.width / 2 > padX + innerW + 2 ||
-          cy - item.height / 2 < padY - 2 ||
-          cy + item.height / 2 > padY + innerH + 2
-        ) {
-          isOutOfBounds = true;
-        }
         const rot = ((imgBlock.rotation ?? 0) * Math.PI) / 180;
         ctx.save();
         ctx.translate(cx, cy);
@@ -356,7 +379,7 @@ export class ShirtDecalManager {
         ctx.drawImage(item.asset.image, -item.width / 2, -item.height / 2, item.width, item.height);
         ctx.restore();
       }
-      cursorY += item.height + gapPx;
+      if (autoLayout) cursorY += item.height + gapPx;
     }
 
     ctx.restore();
@@ -373,6 +396,88 @@ export class ShirtDecalManager {
         zone.rotation ?? 0,
       );
     }
+  }
+
+  /**
+   * Computes each block's current visual center offset `{ x, y }` relative to the UV center `(0, 0)`
+   * so switching from Auto layout → Freeform keeps every block in the exact same spot with zero jump.
+   */
+  computeAutoLayoutOffsets(
+    key: DecalZoneKey,
+    zone: ZonePlacement,
+    assets: Map<string, LoadedAsset>,
+  ): Array<{ x: number; y: number }> {
+    const spec = ZONE_SPECS[key];
+    const blocks = (zone.blocks ?? []).filter((b): b is ZoneBlock => Boolean(b));
+    if (blocks.length === 0) return [];
+    const canvas = this.createCanvas(spec);
+    const ctx = canvas.getContext("2d")!;
+    const unitScale = canvas.width / 512;
+    const gapPx = (zone.gap ?? 20) * unitScale;
+    const basePadPct = zone.padding ?? ZONE_PAD_RATIO * 100;
+    const clampPad = (v: number | undefined): number => Math.max(0, Math.min(45, v ?? basePadPct)) / 100;
+    const padTop = canvas.height * clampPad(zone.padding_top);
+    const padRight = canvas.width * clampPad(zone.padding_right);
+    const padBottom = canvas.height * clampPad(zone.padding_bottom);
+    const padLeft = canvas.width * clampPad(zone.padding_left);
+    const innerW = Math.max(1, canvas.width - padLeft - padRight);
+    const innerH = Math.max(1, canvas.height - padTop - padBottom);
+    const alignH = zone.align_h ?? "center";
+    const alignV = zone.align_v ?? "center";
+    const fixedImgBase = Math.min(canvas.width * (1 - ZONE_PAD_RATIO * 2), canvas.height * (1 - ZONE_PAD_RATIO * 2)) * 0.5472;
+
+    const dims = blocks.map((block) => {
+      if (block.type === "text") {
+        const baseFont = block.font || "Inter, sans-serif";
+        const baseSize = block.size ?? 48;
+        const lines: Array<{ h: number; w: number }> = [{ h: 0, w: 0 }];
+        for (const span of block.spans ?? []) {
+          const font = span.font || baseFont;
+          const sizePx = Math.max(8, Math.round((span.size ?? baseSize) * unitScale * 0.625));
+          ctx.font = `${span.italic ? "italic" : "normal"} ${span.bold ? "700" : "400"} ${sizePx}px ${font}`;
+          const parts = String(span.text ?? "").split("\n");
+          parts.forEach((part, idx) => {
+            if (idx > 0) lines.push({ h: 0, w: 0 });
+            const cur = lines[lines.length - 1];
+            cur.h = Math.max(cur.h, sizePx * 1.2);
+            cur.w += ctx.measureText(part).width;
+          });
+        }
+        const totalH = lines.reduce((s, l) => s + (l.h || Math.round(baseSize * unitScale * 0.625) * 1.2), 0);
+        const maxW = lines.reduce((m, l) => Math.max(m, l.w), 0);
+        return { w: maxW, h: totalH, ox: block.offset?.x ?? 0, oy: block.offset?.y ?? 0 };
+      }
+      if (block.type === "image" && block.asset) {
+        const asset = resolveAsset(assets, block.asset);
+        if (asset) {
+          const s = block.scale ?? 1;
+          const iw = asset.image.naturalWidth || asset.image.width || 1;
+          const ih = asset.image.naturalHeight || asset.image.height || 1;
+          const fit = Math.min((fixedImgBase * s) / iw, (fixedImgBase * s) / ih);
+          return { w: iw * fit, h: ih * fit, ox: block.offset?.x ?? 0, oy: block.offset?.y ?? 0 };
+        }
+      }
+      return { w: 0, h: 0, ox: 0, oy: 0 };
+    });
+
+    const totalStackH = dims.reduce((s, d) => s + d.h, 0) + Math.max(0, dims.length - 1) * gapPx;
+    let cursorY = padTop + (innerH - totalStackH) / 2;
+    if (alignV === "top") cursorY = padTop;
+    else if (alignV === "bottom") cursorY = canvas.height - padBottom - totalStackH;
+
+    return dims.map((d) => {
+      let baseCx = padLeft + innerW / 2;
+      if (alignH === "left") baseCx = padLeft + d.w / 2;
+      else if (alignH === "right") baseCx = canvas.width - padRight - d.w / 2;
+      const baseCy = cursorY + d.h / 2;
+      cursorY += d.h + gapPx;
+      const worldOx = (baseCx - canvas.width / 2) / (unitScale * 0.5) + d.ox;
+      const worldOy = -(baseCy - canvas.height / 2) / (unitScale * 0.5) + d.oy;
+      return {
+        x: Math.round(worldOx * 10) / 10,
+        y: Math.round(worldOy * 10) / 10,
+      };
+    });
   }
 
   private buildLegacyZoneDecal(
