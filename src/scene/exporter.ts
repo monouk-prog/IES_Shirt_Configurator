@@ -32,9 +32,30 @@ export async function exportVotingMockupPng(
 ): Promise<void> {
   const tileW = 1024;
   const tileH = 768;
-  const headerH = 140;
   const gap = 24;
   const pad = 32;
+
+  // Color swatches on right side of header (wrap onto 2 rows when >5 swatches)
+  const grad = config.colors?.body_gradient;
+  const extraStops = grad?.enabled
+    ? (Array.isArray(grad.stops) && grad.stops.length > 0
+      ? grad.stops
+      : grad.color_end ? [grad.color_end] : [])
+    : [];
+  const showTrim = config.colors?.show_trim !== false;
+  const swatchEntries: Array<[string, string]> = [
+    [extraStops.length > 0 ? "Body 1" : "Body", config.colors?.body || "#F5F5F0"],
+    ...extraStops.slice(0, 4).map((hex, i) => [`Body ${i + 2}`, hex] as [string, string]),
+    ["Collar", config.colors?.collar || "#1B2A4A"],
+    ...(showTrim && config.colors?.trim ? ([["Trim", config.colors.trim]] as Array<[string, string]>) : []),
+    ["Placket", config.colors?.placket || "#1B2A4A"],
+    ["Buttons", config.colors?.buttons || "#FFFFFF"],
+  ];
+
+  const maxPerRow = 5;
+  const swatchRows = Math.ceil(swatchEntries.length / maxPerRow);
+  const rowStride = 102;
+  const headerH = swatchRows > 1 ? 140 + (swatchRows - 1) * rowStride : 140;
 
   const sheet = document.createElement("canvas");
   sheet.width = pad * 2 + tileW * 2 + gap;
@@ -46,24 +67,10 @@ export async function exportVotingMockupPng(
   ctx.fillStyle = "#f8fafc";
   ctx.fillRect(0, 0, sheet.width, sheet.height);
 
-  // Color swatches on right side of header
-  const grad = config.colors?.body_gradient;
-  const extraStops = grad?.enabled
-    ? (Array.isArray(grad.stops) && grad.stops.length > 0
-      ? grad.stops
-      : grad.color_end ? [grad.color_end] : [])
-    : [];
-  const swatchEntries: Array<[string, string]> = [
-    [extraStops.length > 0 ? "Body 1" : "Body", config.colors?.body || "#F5F5F0"],
-    ...extraStops.slice(0, 4).map((hex, i) => [`Body ${i + 2}`, hex] as [string, string]),
-    ["Collar", config.colors?.collar || "#1B2A4A"],
-    ["Placket", config.colors?.placket || "#1B2A4A"],
-    ["Buttons", config.colors?.buttons || "#FFFFFF"],
-  ];
-
   const swatchStep = 90;
   const swatchSize = 48;
-  const swatchStartX = sheet.width - pad - swatchEntries.length * swatchStep;
+  const colsInFirstRow = Math.min(swatchEntries.length, maxPerRow);
+  const swatchStartX = sheet.width - pad - colsInFirstRow * swatchStep;
   const sy = pad + 18;
   const maxHeaderTextW = Math.max(200, swatchStartX - pad - 32);
 
@@ -80,33 +87,36 @@ export async function exportVotingMockupPng(
   ctx.fillStyle = "#475569";
   ctx.font = "400 22px Inter, system-ui, sans-serif";
   ctx.fillText(
-    authors ? `Authors: ${authors}` : "International Programme Department Shirt Competition",
+    authors ? `Authors: ${authors}` : "IP Shirt Studio — Department Polo Design",
     pad,
     pad + 86,
     maxHeaderTextW,
   );
 
-  // Draw centered swatches
-  let sx = swatchStartX;
-  for (const [label, hex] of swatchEntries) {
-    const centerX = sx + swatchStep / 2;
+  // Draw centered swatches (wrapping neatly onto a second row when >5)
+  swatchEntries.forEach(([label, hex], idx) => {
+    const row = Math.floor(idx / maxPerRow);
+    const col = idx % maxPerRow;
+    const rowCount = Math.min(maxPerRow, swatchEntries.length - row * maxPerRow);
+    const rowStartX = sheet.width - pad - rowCount * swatchStep;
+    const centerX = rowStartX + col * swatchStep + swatchStep / 2;
+    const rowY = sy + row * rowStride;
     ctx.fillStyle = hex;
     ctx.strokeStyle = "#cbd5e1";
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.roundRect(centerX - swatchSize / 2, sy, swatchSize, swatchSize, 10);
+    ctx.roundRect(centerX - swatchSize / 2, rowY, swatchSize, swatchSize, 10);
     ctx.fill();
     ctx.stroke();
 
     ctx.textAlign = "center";
     ctx.fillStyle = "#334155";
     ctx.font = "600 14px Inter, system-ui, sans-serif";
-    ctx.fillText(label, centerX, sy + 68);
+    ctx.fillText(label, centerX, rowY + 68);
     ctx.fillStyle = "#64748b";
     ctx.font = "400 12px monospace";
-    ctx.fillText(hex.toUpperCase(), centerX, sy + 86);
-    sx += swatchStep;
-  }
+    ctx.fillText(hex.toUpperCase(), centerX, rowY + 86);
+  });
   ctx.textAlign = "left";
 
   // Render 4 camera views

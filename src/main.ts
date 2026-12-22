@@ -182,6 +182,24 @@ function renderValidationIssues(issues: ValidationIssue[]): void {
     const text = document.createElement("span");
     text.textContent = `${issue.path}: ${issue.message}`;
     li.append(badge, text);
+    if (issue.path.startsWith("meta.")) {
+      li.classList.add("is-clickable");
+      li.title = "Click to open Design details and edit this field";
+      li.tabIndex = 0;
+      li.setAttribute("role", "button");
+      const jump = () => {
+        const designTabEl = document.getElementById("tab-design") as HTMLButtonElement | null;
+        if (designTabEl && designTabEl.getAttribute("aria-selected") !== "true") designTabEl.click();
+        visualEditor.focusField(issue.path);
+      };
+      li.addEventListener("click", jump);
+      li.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          jump();
+        }
+      });
+    }
     validationListEl.appendChild(li);
   }
 }

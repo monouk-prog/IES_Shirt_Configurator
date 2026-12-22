@@ -298,6 +298,26 @@ export class VisualEditor {
     for (const binding of this.bindings) binding.sync(config);
   }
 
+  /**
+   * Opens any collapsed section containing the field for `path` (e.g. "meta.class_name")
+   * and focuses the input so Checks warnings can jump directly to the field.
+   */
+  focusField(path: string): boolean {
+    const id = `field-${path.replaceAll(".", "-")}`;
+    const target = document.getElementById(id) as HTMLElement | null;
+    if (!target) return false;
+    let node: HTMLElement | null = target;
+    while (node) {
+      if (node.tagName === "DETAILS") {
+        (node as HTMLDetailsElement).open = true;
+      }
+      node = node.parentElement;
+    }
+    target.scrollIntoView({ behavior: "smooth", block: "center" });
+    target.focus({ preventScroll: true });
+    return true;
+  }
+
   updateZoneIssues(issues: ValidationIssue[]): void {
     for (const [zone, el] of this.zoneStatusEls) {
       const zoneIssues = issues.filter((issue) => issue.path.includes(`placements.${zone}`));
@@ -526,25 +546,18 @@ export class VisualEditor {
     limits.append(element("span", "", "−180°"), element("span", "", "180°"));
     sliderWrap.append(slider, limits);
     rotation.append(sliderWrap);
-    const degrees = element("input", "design-input");
-    degrees.type = "number";
-    degrees.id = `field-${path.replaceAll(".", "-")}-rotation`;
-    degrees.step = "any";
-    degrees.setAttribute("aria-label", "Degrees");
-    degrees.addEventListener("input", () => {
-      if (degrees.value !== "" && degrees.validity.valid && Number.isFinite(degrees.valueAsNumber)) {
-        this.write(`${path}.rotation`, degrees.valueAsNumber);
-      }
+    const degNum = makeSliderNumberBox(slider, 0, "°", "Degrees", (v) => {
+      this.write(`${path}.rotation`, v);
     });
-    degrees.addEventListener("change", () => {
-      if (!degrees.validity.valid) degrees.reportValidity();
-    });
-    rotation.append(degrees);
+    degNum.input.id = `field-${path.replaceAll(".", "-")}-rotation`;
+    degNum.input.title = "Rotation in degrees; 0 keeps the original orientation";
+    rotation.append(degNum.wrap);
     rotationFieldset.append(rotation);
     body.append(rotationFieldset);
 
     const writeRotation = (value: number): void => {
       slider.value = String(value);
+      degNum.setDisplay(value);
       this.write(`${path}.rotation`, value);
     };
     slider.addEventListener("input", () => writeRotation(slider.valueAsNumber));
@@ -553,12 +566,10 @@ export class VisualEditor {
       const oy = Number(getValue(config, `${path}.offset.y`, 0));
       const scale = Number(getValue(config, `${path}.scale`, 1));
       const angle = Number(getValue(config, `${path}.rotation`, 0));
-      const angleText = String(angle);
-      if (document.activeElement !== degrees && degrees.value !== angleText) degrees.value = angleText;
+      if (document.activeElement !== degNum.input) degNum.setDisplay(angle);
       const normalized = angle >= -180 && angle <= 180 ? angle : ((angle + 180) % 360 + 360) % 360 - 180;
       if (document.activeElement !== slider) slider.value = String(normalized);
       slider.setAttribute("aria-valuetext", `${angle} degrees`);
-      degrees.title = "Rotation in degrees; 0 keeps the original orientation";
 
       const parts: string[] = [];
       if (ox !== 0 || oy !== 0) parts.push(`${ox}, ${oy}px`);
@@ -638,18 +649,53 @@ export class VisualEditor {
     content.append(primaryGrid);
     this.colorField(primaryGrid, "Body", "colors.body", "#F5F5F0");
     this.colorField(primaryGrid, "Collar / trim", "colors.collar", "#1B2A4A");
+    const collarFieldEl = primaryGrid.lastElementChild as HTMLElement;
+    const collarLabelEl = collarFieldEl.querySelector("label") as HTMLLabelElement | null;
 
-    // Separate collar & trim toggle (not implemented on current single-material GLB)
-    const splitRow = element("label", "toggle-row split-trim-row");
+    // Trim visibility & separate collar/trim controls grouped inside one tonal card
+    const trimBox = element("div", "trim-options-box");
+    trimBox.append(element("p", "field-label trim-options-heading", "Trim options"));
+    const trimControls = element("div", "trim-toggles-group");
+    const showTrimRow = element("label", "toggle-row trim-toggle-row");
+    const showTrimCheckbox = element("input");
+    showTrimCheckbox.type = "checkbox";
+    showTrimCheckbox.id = "field-colors-show_trim";
+    showTrimCheckbox.checked = true;
+    showTrimRow.append(showTrimCheckbox, element("span", "", "Show trim"));
+
+    const splitRow = element("label", "toggle-row split-trim-row is-enabled");
     const splitCheckbox = element("input");
     splitCheckbox.type = "checkbox";
     splitCheckbox.id = "toggle-separate-collar-trim";
-    splitCheckbox.disabled = true;
-    const splitLabel = element("span", "", "Separate collar & trim");
-    const pendingTag = element("span", "status-chip-pending", "Not implemented yet");
-    splitRow.append(splitCheckbox, splitLabel, pendingTag);
-    content.append(splitRow);
-    content.append(element("p", "field-help split-trim-note", "Requires splitting the collar and trim materials in the 3D model."));
+    splitRow.append(splitCheckbox, element("span", "", "Separate collar & trim"));
+    trimControls.append(showTrimRow, splitRow);
+
+    const separateTrimWrap = element("div", "separate-trim-wrap");
+    separateTrimWrap.hidden = true;
+    this.colorField(separateTrimWrap, "Trim", "colors.trim", "#1B2A4A");
+    trimBox.append(trimControls, separateTrimWrap);
+    content.append(trimBox);
+
+    showTrimCheckbox.addEventListener("change", () => {
+      this.write("colors.show_trim", showTrimCheckbox.checked);
+    });
+
+    splitCheckbox.addEventListener("change", () => {
+      if (splitCheckbox.checked) {
+        let collarColor = "#1B2A4A";
+        try {
+          const parsed = JSON.parse(this.readJson()) as Partial<ShirtConfig>;
+          if (typeof parsed.colors?.collar === "string" && parsed.colors.collar) {
+            collarColor = parsed.colors.collar;
+          }
+        } catch {
+          // Keep default fallback
+        }
+        this.write("colors.trim", collarColor);
+      } else {
+        this.write("colors.trim", null);
+      }
+    });
 
     // Procedural body color gradient controls
     const gradBox = element("div", "gradient-box");
@@ -1041,13 +1087,26 @@ export class VisualEditor {
     this.bindings.push({ sync: (config) => {
       const rawFabric = String(getValue(config, "fabric", "cotton") ?? "cotton");
       const activeFabric = fabricOptions.find((f) => f.id === rawFabric) ?? fabricOptions[0];
-      meta.textContent = activeFabric.label;
+      const showTrimSummary = getValue(config, "colors.show_trim", true) !== false;
+      meta.textContent = showTrimSummary ? activeFabric.label : `${activeFabric.label} · Trim off`;
       fabricDesc.textContent = activeFabric.desc;
       for (const opt of fabricOptions) {
         const btn = fabricBtns.get(opt.id)!;
         const active = opt.id === activeFabric.id;
         btn.classList.toggle("active", active);
         btn.setAttribute("aria-pressed", String(active));
+      }
+
+      const showTrim = getValue(config, "colors.show_trim", true) !== false;
+      if (document.activeElement !== showTrimCheckbox) showTrimCheckbox.checked = showTrim;
+      splitRow.hidden = !showTrim;
+
+      const rawTrim = getValue(config, "colors.trim", null);
+      const hasSeparateTrim = typeof rawTrim === "string" && rawTrim.length > 0;
+      if (document.activeElement !== splitCheckbox) splitCheckbox.checked = hasSeparateTrim;
+      separateTrimWrap.hidden = !showTrim || !hasSeparateTrim;
+      if (collarLabelEl) {
+        collarLabelEl.textContent = !showTrim || hasSeparateTrim ? "Collar" : "Collar / trim";
       }
 
       const bodyHex = String(getValue(config, "colors.body", "#F5F5F0"));
@@ -1144,9 +1203,9 @@ export class VisualEditor {
     const { content, meta } = this.section("Line styling", false);
     const targets: ReadonlyArray<{ key: LineTarget; label: string; defaults: Required<Omit<LineStyle, "target" | "color">> }> = [
       { key: "body", label: "Body", defaults: { thickness: 3, height: 50, rotation: 0, pitch: 0 } },
-      { key: "collar", label: "Collar", defaults: { thickness: 4, height: 82, rotation: 0, pitch: -22 } },
-      { key: "left_trim", label: "Left Trim", defaults: { thickness: 0.5, height: 23, rotation: -52, pitch: -1 } },
-      { key: "right_trim", label: "Right Trim", defaults: { thickness: 0.5, height: 21, rotation: 49, pitch: -1 } },
+      { key: "collar", label: "Collar", defaults: { thickness: 5.5, height: 65, rotation: 0, pitch: 0 } },
+      { key: "left_trim", label: "Left Trim", defaults: { thickness: 0.5, height: 23, rotation: 0, pitch: 0 } },
+      { key: "right_trim", label: "Right Trim", defaults: { thickness: 0.5, height: 21, rotation: 0, pitch: 0 } },
     ];
 
     let activeTarget: LineTarget = "body";
@@ -1169,6 +1228,7 @@ export class VisualEditor {
     addBtn.type = "button";
 
     let currentLines: LineStyle[] = [];
+    let trimVisible = true;
     let renderedSig = "";
     const linePopovers = new Map<number, ColorPopoverHandle>();
 
@@ -1191,12 +1251,13 @@ export class VisualEditor {
       const spec = targets.find((t) => t.key === activeTarget)!;
       addBtn.textContent = `+ Add ${spec.label.toLowerCase()} line`;
       if (activeTarget === "collar") {
-        sharedNote.textContent = "Coming soon — Collar lines need a dedicated collar UV/mesh in Blender to wrap cleanly.";
+        sharedNote.textContent = "Wraps along the outer collar only. Use Pitch to gently curve the line.";
         sharedNote.hidden = false;
-        addBtn.disabled = true;
-        addBtn.textContent = "Collar lines — Coming soon";
+        addBtn.disabled = currentLines.filter((l) => l.target === activeTarget).length >= 6;
       } else if (activeTarget === "left_trim" || activeTarget === "right_trim") {
-        sharedNote.textContent = "Rotates around this sleeve only and clips where it meets the torso/body.";
+        sharedNote.textContent = trimVisible
+          ? "Rotates around this sleeve only and clips where it meets the torso/body."
+          : "Trim is currently hidden under Shirt colors. Enable Show trim to preview these lines.";
         sharedNote.hidden = false;
         addBtn.disabled = currentLines.filter((l) => l.target === activeTarget).length >= 6;
       } else {
@@ -1235,14 +1296,9 @@ export class VisualEditor {
       list.replaceChildren();
       empty.hidden = matching.length > 0;
       const spec = targets.find((t) => t.key === activeTarget)!;
-      if (activeTarget === "collar") {
-        addBtn.disabled = true;
-        addBtn.textContent = "Collar lines — Coming soon";
-      } else {
-        addBtn.disabled = matching.length >= 6;
-        if (matching.length >= 6) addBtn.textContent = `Max 6 ${spec.label.toLowerCase()} lines reached`;
-        else addBtn.textContent = `+ Add ${spec.label.toLowerCase()} line`;
-      }
+      addBtn.disabled = matching.length >= 6;
+      if (matching.length >= 6) addBtn.textContent = `Max 6 ${spec.label.toLowerCase()} lines reached`;
+      else addBtn.textContent = `+ Add ${spec.label.toLowerCase()} line`;
 
       matching.forEach(({ line, globalIdx }, localIdx) => {
         const card = element("details", "block-card");
@@ -1362,6 +1418,7 @@ export class VisualEditor {
         const raw = getValue(config, "patterns.lines", null);
         const lines: LineStyle[] = Array.isArray(raw) ? raw as LineStyle[] : [];
         currentLines = lines;
+        trimVisible = getValue(config, "colors.show_trim", true) !== false;
         meta.textContent = lines.length > 0 ? `${lines.length} line${lines.length > 1 ? "s" : ""}` : "None";
         meta.classList.toggle("is-adjusted", lines.length > 0);
         syncTargetUI();
@@ -1518,6 +1575,7 @@ export class VisualEditor {
 
     let currentBlocks: ZoneBlock[] = [];
     let renderedSig = "";
+    let dragFromIndex: number | null = null;
 
     const writeBlocks = (next: ZoneBlock[]): void => {
       currentBlocks = next;
@@ -1542,8 +1600,56 @@ export class VisualEditor {
         card.open = true;
         card.dataset.blockIndex = String(index);
         card.dataset.blockType = block.type;
+        card.draggable = blocks.length > 1;
+
+        card.addEventListener("dragstart", (event) => {
+          const target = event.target as HTMLElement | null;
+          // Don't initiate drag when selecting text inside inputs/editors
+          if (target && target.closest("input, textarea, select, button, [contenteditable]")) {
+            event.preventDefault();
+            return;
+          }
+          dragFromIndex = index;
+          card.classList.add("is-dragging");
+          if (event.dataTransfer) {
+            event.dataTransfer.effectAllowed = "move";
+            event.dataTransfer.setData("text/plain", String(index));
+          }
+        });
+        card.addEventListener("dragend", () => {
+          dragFromIndex = null;
+          card.classList.remove("is-dragging");
+          for (const el of blocksList.querySelectorAll(".is-drop-target")) {
+            el.classList.remove("is-drop-target");
+          }
+        });
+        card.addEventListener("dragover", (event) => {
+          if (dragFromIndex === null || dragFromIndex === index) return;
+          event.preventDefault();
+          if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+          card.classList.add("is-drop-target");
+        });
+        card.addEventListener("dragleave", () => {
+          card.classList.remove("is-drop-target");
+        });
+        card.addEventListener("drop", (event) => {
+          event.preventDefault();
+          card.classList.remove("is-drop-target");
+          if (dragFromIndex === null || dragFromIndex === index) return;
+          const next = currentBlocks.slice();
+          const [moved] = next.splice(dragFromIndex, 1);
+          next.splice(index, 0, moved);
+          dragFromIndex = null;
+          writeBlocks(next);
+        });
 
         const header = element("summary", "block-card-header");
+        if (blocks.length > 1) {
+          const handle = element("span", "block-drag-handle", "⋮⋮");
+          handle.title = "Drag to reorder";
+          handle.setAttribute("aria-hidden", "true");
+          header.append(handle);
+        }
         const title = block.type === "text" ? "Text box" : block.type === "image" ? "Image" : "Line styling";
         header.append(element("span", "block-card-title", `${index + 1}. ${title}`));
 

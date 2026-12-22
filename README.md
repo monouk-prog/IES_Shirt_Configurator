@@ -42,7 +42,7 @@ The sidebar opens with visual controls that update `shirt.json` and the preview 
 - **Design details:** Required `class_name`, `design_name`, and `authors` fields start blank with placeholder suggestions and trigger non-blocking warnings until filled.
 - **Colors & themes:** Pick colors with the unified inline popover (quick swatches, live preview swatch beside hex code, and `H / S / L` sliders with decimal inputs). Use the top-bar theme button to cycle **Studio**, **Paper**, and **Dark**.
 - **Body color gradient:** Enable a procedural body-only gradient with up to **5 color stops**, a **multi-knob distribution slider**, orientation controls, and up to **2 extra oriented gradient layers**.
-- **Line styling:** Dedicated section with **Body**, **Left Trim**, **Right Trim**, and **Collar** (*Coming soon*). Adjust color, thickness, height, rotation (roll), and pitch (front/back tilt). Left/Right Trim wrap around each sleeve and clip at the torso.
+- **Line styling:** Dedicated section with **Body**, **Collar**, **Left Trim**, and **Right Trim**. Adjust color, thickness, height, rotation (roll/tilt), and pitch (front/back tilt on body/trim, subtle arch curve on collar). **Collar** wraps along the outer collar only via the dedicated `collar_OUTER` material and `UV_CollarLine` (`TEXCOORD_1`). Left/Right Trim wrap around each sleeve and clip at the torso.
 - **Artwork & lettering:** Unified collapsible block editor shared by all 4 areas (`Front Chest`, `Back`, `Left Sleeve`, `Right Sleeve`). Add **Text boxes** (with alignment icons, per-selection bold/italic/color/size/font, rotation, and **Apply to shirt** / **Discard** confirmation) and **Images** (asset picker, scale, rotation, offset).
 - **Sliders & precision:** Every slider includes an inline numeric input box supporting decimal values.
 - **3D Scene popover:** Adjust directional key light **Intensity**, **Angle**, and **Backdrop** color.
@@ -103,7 +103,7 @@ Because the current `public/models/polo_shirt.glb` still has `cotton_jersey_anis
 - [x] Mark `Design Details` fields as required. Enforce with **non-blocking warnings** in `Checks` and the status badge on `Export Mockup PNG` (matching the existing validation approach).
 
 ### Shirt Color
-- [ ] Separate **Collar** and **Trim** color controls with a toggle for independent coloring. Keep both linked to the current trim material (`hard_FRONT_1193789*`) for now, label the toggle as **"Not implemented yet"**, and complete full independent preview once the GLB splits collar and trim into separate materials. *(UI toggle added; GLB material split still pending.)*
+- [x] Separate **Collar** and **Trim** color controls with a toggle for independent coloring (`collar_FABRIC` and `hard_FRONT_1193789*` split in `public/models/polo_shirt.glb`).
 - [x] Add a **color gradient** and **gradient orientation** control for the shirt **body only**, implemented procedurally (e.g., 3D position-based shader) so it renders smoothly despite the GLB's tiling UVs. *(Includes multi-stop colors, multi-knob distribution slider, and up to 3 oriented layers.)*
 - [x] Remove **Cuffs** color selection completely from the UI, JSON schema/template, and PNG export swatches/footer. Emit a **warning** if an uploaded older `shirt.json` still contains `colors.cuffs`.
 
@@ -114,23 +114,23 @@ Because the current `public/models/polo_shirt.glb` still has `cotton_jersey_anis
   - Default to **top-down stacking** based on added order with configurable gap/padding and arrow reordering (`↑` / `↓`), plus optional per-block X/Y offset for freeform nudges.
 - [x] **Rich text box block:** Replace single-line text inputs with a multi-line rich text editor supporting alignment icons (left, center, right, justify), per-selection formatting (**color**, **font size**, **bold**, **italic**, **font**), rotation, and **Apply to shirt** / **Discard** confirmation. Content is stored as structured JSON spans/runs for deterministic 2D canvas decal rendering.
 - [x] **Image block:** Keep existing image controls (asset picker, scale, rotation, X/Y offset).
-- [ ] **Line styling — Collar UV:** Coming soon. Duplicate/add a dedicated collar UV map (and adjust vertex/UV weights) in Blender so collar lines wrap cleanly around the collar curve instead of using a flat 3D plane cut.
+- [x] **Line styling — Collar UV:** Added dedicated `collar_OUTER` material and `UV_CollarLine` (`TEXCOORD_1`) in Blender (`public/models/polo_shirt.glb`), wired `collar_OUTER` to `colors.collar` and a UV-based collar line shader (`polo-collar-outer-uv-lines-v1-*`) in `src/scene/poloModel.ts`, and unlocked the **Collar** tab in `src/ui/visualEditor.ts`.
 - [x] **Line styling — Body, Left Trim & Right Trim:** Dedicated `Line styling` section with independent color, thickness, height, rotation (roll), and pitch sliders; Left/Right Trim wrap around each sleeve and clip where they meet the body.
 
 ## Remaining tasks & guides
 
 ### Checklist
-- [ ] **Replace the default template** (`public/template/shirt.json` and default loaded assets/blocks) with the final competition starter template. *(Updated to calibrated `Genie 1 / AIECS` default.)*
-- [ ] **Split Collar & Trim materials** in Blender (`public/models/polo_shirt.glb`), then enable independent coloring via the **Separate collar & trim** toggle in `src/ui/visualEditor.ts` and `src/scene/poloModel.ts`.
-- [ ] **Add a dedicated Collar UV map** (with adjusted vertex/UV weights) in Blender so **Collar** lines wrap cleanly around the collar curve.
+- [x] **Replace the default template** (`public/template/shirt.json` and default loaded assets/blocks) with the final competition starter template (`Genie 1 / AIECS`).
+- [x] **Split Collar & Trim materials** in Blender (`public/models/polo_shirt.glb`), and enabled independent coloring via the **Separate collar & trim** toggle in `src/ui/visualEditor.ts` and `src/scene/poloModel.ts`.
+- [x] **Add a dedicated Collar UV map** (`collar_OUTER` + `UV_CollarLine` / `TEXCOORD_1`) in Blender and unlocked **Collar** lines in `src/scene/poloModel.ts` and `src/ui/visualEditor.ts`. Base angle/pitch offsets for Collar (`-12°, 90°`), Left Trim (`-52°, -1°`), and Right Trim (`49°, -1°`) are baked into `poloModel.ts` so UI sliders start at `0° / 0°`.
 - [x] **Swap the `Base Color` texture** in Blender (removed `cotton_jersey_anisotropy_rotation_4k`) and removed the temporary `bodyEntry.mat.map` clear in `src/scene/poloModel.ts`. Added live **Fabric** selector (`Cotton` / `Polyester` / `Denim`) with 1K web normal & roughness maps in `public/textures/`.
-- [ ] **Update Playwright E2E tests** (`tests/visual-editor.spec.ts`) for Developer mode, portaled color popovers, unified `blocks`, empty `Design details`, `Line styling`, and body gradients.
-- [ ] **Optional UI polish:**
-  - Auto-open **Design details** or jump to the field when clicking a `meta.*` warning in `Checks`.
+- [x] **Update Playwright E2E tests** (`tests/visual-editor.spec.ts`) for **IP Shirt Studio** branding, Developer mode, portaled color popovers, unified `blocks`, empty `Design details`, `Checks` click-to-jump, `Line styling`, `Fabric`, `Show trim`, and body gradients.
+- [x] **UI polish:**
+  - Click any `meta.*` warning in `Checks` to auto-open **Design details** and focus the field.
   - Wrap PNG export header swatches onto a second row when a multi-stop gradient creates more than 5 swatches.
-  - Swap the zone-level `Position & rotation` `Degrees` box to `.slider-num-wrap` so every slider shares the exact same numeric input.
-  - Add drag-and-drop block reordering alongside the `↑` / `↓` buttons.
-  - Run `npm install` locally to sync `package-lock.json` after removing `js-yaml`.
+  - Swapped the zone-level `Position & rotation` `Degrees` box to `.slider-num-wrap` for consistency across all sliders.
+  - Added drag-and-drop block reordering (`⋮⋮` handle) alongside the `↑` / `↓` buttons.
+  - Run `npm install` locally when convenient to sync `package-lock.json` after removing `js-yaml`.
 
 ### Quick guides
 

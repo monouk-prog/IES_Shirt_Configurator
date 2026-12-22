@@ -31,7 +31,9 @@ function validateStructure(document: Record<string, unknown>, issues: Validation
   if (fabric !== undefined && !["cotton", "polyester", "denim"].includes(String(fabric))) {
     issues.push({ level: "error", path: "fabric", message: "Choose cotton, polyester, or denim." });
   }
-  for (const key of ["body", "collar", "trim", "placket", "buttons"]) check(`colors.${key}`, "string");
+  for (const key of ["body", "collar", "placket", "buttons"]) check(`colors.${key}`, "string");
+  check("colors.trim", "string", true);
+  check("colors.show_trim", "boolean");
   check("colors.body_gradient", "mapping", true);
   check("colors.body_gradient.enabled", "boolean");
   check("colors.body_gradient.color_end", "string");
@@ -240,7 +242,7 @@ export function parseAndValidateJson(
         });
       }
     }
-    if (colors.trim !== undefined && (!colors.trim || !HEX_COLOR_RE.test(colors.trim))) {
+    if (colors.trim !== undefined && colors.trim !== null && (!colors.trim || !HEX_COLOR_RE.test(colors.trim))) {
       issues.push({
         level: "warning",
         path: "colors.trim",

@@ -152,7 +152,8 @@ export interface ShirtConfig {
     body: string;
     body_gradient?: BodyGradientConfig;
     collar: string;
-    trim?: string;
+    trim?: string | null;
+    show_trim?: boolean;
     placket: string;
     buttons: string;
   };

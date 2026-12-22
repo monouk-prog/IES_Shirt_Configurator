@@ -137,6 +137,11 @@ export async function loadPoloModel(
 
   const bodyLineUniforms = makeLineUniforms();
   const trimLineUniforms = makeLineUniforms();
+  const collarLineUniforms = {
+    ...makeLineUniforms(),
+    uCollarUvMin: { value: new THREE.Vector2(0, 0) },
+    uCollarUvMax: { value: new THREE.Vector2(1, 1) },
+  };
 
   const GLSL_WRAP_LINES_DECL = `
 uniform int uLineCount;
@@ -300,10 +305,94 @@ if (uGradEnabled > 0.5) {
     };
   }
 
+  // Attach dedicated UV line shader to outer collar material (collar_OUTER*)
+  const collarOuterEntry = meshEntries.find((e) => e.name.startsWith("collar_OUTER"));
+  if (collarOuterEntry) {
+    const geom = collarOuterEntry.mesh.geometry;
+    const uvAttrName = geom.attributes.uv1 ? "uv1" : "uv";
+    const uvAttr = geom.attributes[uvAttrName];
+    if (uvAttr) {
+      let minU = Infinity;
+      let minV = Infinity;
+      let maxU = -Infinity;
+      let maxV = -Infinity;
+      for (let i = 0; i < uvAttr.count; i++) {
+        const u = uvAttr.getX(i);
+        const v = uvAttr.getY(i);
+        if (u < minU) minU = u;
+        if (u > maxU) maxU = u;
+        if (v < minV) minV = v;
+        if (v > maxV) maxV = v;
+      }
+      if (Number.isFinite(minU) && Number.isFinite(minV)) {
+        collarLineUniforms.uCollarUvMin.value.set(minU, minV);
+        collarLineUniforms.uCollarUvMax.value.set(maxU, maxV);
+      }
+    }
+
+    const collarOuterMat = collarOuterEntry.mat;
+    collarOuterMat.customProgramCacheKey = () => `polo-collar-outer-uv-lines-v2-${uvAttrName}`;
+    collarOuterMat.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, collarLineUniforms);
+      const attrDecl =
+        uvAttrName === "uv1"
+          ? `#ifndef USE_UV1\nattribute vec2 uv1;\n#endif\n`
+          : uvAttrName === "uv"
+            ? `#ifndef USE_UV\nattribute vec2 uv;\n#endif\n`
+            : "";
+      shader.vertexShader =
+        `${attrDecl}varying vec2 vCollarLineUv;\n` +
+        shader.vertexShader.replace(
+          "#include <begin_vertex>",
+          `#include <begin_vertex>\nvCollarLineUv = ${uvAttrName};`,
+        );
+      shader.fragmentShader =
+        `varying vec2 vCollarLineUv;\nuniform vec2 uCollarUvMin;\nuniform vec2 uCollarUvMax;\n` +
+        GLSL_WRAP_LINES_DECL +
+        shader.fragmentShader.replace(
+          "#include <color_fragment>",
+          `#include <color_fragment>
+if (uLineCount > 0) {
+  vec2 cSpan = max(uCollarUvMax - uCollarUvMin, vec2(0.0001));
+  vec2 cUv = (vCollarLineUv - uCollarUvMin) / cSpan;
+  float cx = cUv.x - 0.5;
+  float cy = cUv.y - 0.5;
+  for (int k = 0; k < ${MAX_WRAP_LINES}; k++) {
+    if (k < uLineCount) {
+      float tilt = tan(clamp(uLineAngle[k], -1.2, 1.2)) * cx * 0.5;
+      float arch = sin(uLinePitch[k]) * (cx * cx - 0.0833) * 0.6;
+      float proj = cy + tilt + arch + 0.5;
+      float dist = abs(proj - uLineHeight[k]);
+      float halfW = max(uLineThickness[k] * 0.5, 0.002);
+      float aa = max(fwidth(proj), 0.004);
+      float mask = 1.0 - smoothstep(halfW - aa, halfW + aa, dist);
+      diffuseColor.rgb = mix(diffuseColor.rgb, uLineColor[k], mask);
+    }
+  }
+}
+`,
+        );
+    };
+  }
+
   const applyColors = (colors: ShirtConfig["colors"]): void => {
-    // Hard trim / piping (collar & trim currently share one GLB material)
+    const collarMat = findMatByPrefix("collar_FABRIC");
+    const collarOuterMat = findMatByPrefix("collar_OUTER");
     const trimMat = findMatByPrefix("hard_FRONT_1193789");
-    if (trimMat && colors.collar) {
+    const showTrim = colors.show_trim !== false;
+
+    if (trimEntry) {
+      trimEntry.mesh.visible = showTrim;
+    }
+
+    if (collarMat || collarOuterMat) {
+      if (colors.collar) {
+        if (collarMat) collarMat.color.set(colors.collar);
+        if (collarOuterMat) collarOuterMat.color.set(colors.collar);
+      }
+      if (trimMat && showTrim) trimMat.color.set(colors.trim || colors.collar);
+    } else if (trimMat && colors.collar && showTrim) {
+      // Fallback for older single-material GLBs
       trimMat.color.set(colors.collar);
     }
 
@@ -375,6 +464,14 @@ if (uGradEnabled > 0.5) {
     }
   };
 
+  const LINE_BASE_OFFSETS: Record<string, { rotation: number; pitch: number }> = {
+    body: { rotation: 0, pitch: 0 },
+    collar: { rotation: -12, pitch: 90 },
+    left_trim: { rotation: -52, pitch: -1 },
+    right_trim: { rotation: 49, pitch: -1 },
+    trim: { rotation: 0, pitch: 0 },
+  };
+
   const applyLines = (lines: LineStyle[] | undefined): void => {
     const list = Array.isArray(lines) ? lines : [];
     const applyToUniforms = (uniforms: ReturnType<typeof makeLineUniforms>, targets: string[]): void => {
@@ -386,16 +483,22 @@ if (uGradEnabled > 0.5) {
         } catch {
           uniforms.uLineColor.value[i].set("#FFFFFF");
         }
+        const base = LINE_BASE_OFFSETS[line.target] ?? { rotation: 0, pitch: 0 };
         uniforms.uLineHeight.value[i] = Math.max(0, Math.min(1, (line.height ?? 50) / 100));
         uniforms.uLineThickness.value[i] = Math.max(0.005, Math.min(0.25, (line.thickness ?? 3) / 100));
-        uniforms.uLineAngle.value[i] = ((line.rotation ?? 0) * Math.PI) / 180;
-        uniforms.uLinePitch.value[i] = ((line.pitch ?? 0) * Math.PI) / 180;
+        uniforms.uLineAngle.value[i] = (((line.rotation ?? 0) + base.rotation) * Math.PI) / 180;
+        uniforms.uLinePitch.value[i] = (((line.pitch ?? 0) + base.pitch) * Math.PI) / 180;
         uniforms.uLineSide.value[i] = line.target === "left_trim" ? 1 : line.target === "right_trim" ? -1 : 0;
       });
     };
     applyToUniforms(bodyLineUniforms, ["body"]);
-    // Collar & left/right trim share hard_FRONT_1193789* in the GLB; left/right trim are split by X side.
-    applyToUniforms(trimLineUniforms, ["collar", "left_trim", "right_trim", "trim"]);
+    if (collarOuterEntry) {
+      applyToUniforms(collarLineUniforms, ["collar"]);
+      applyToUniforms(trimLineUniforms, ["left_trim", "right_trim", "trim"]);
+    } else {
+      // Fallback for older GLBs without collar_OUTER
+      applyToUniforms(trimLineUniforms, ["collar", "left_trim", "right_trim", "trim"]);
+    }
   };
 
   const applyFabric = (fabric: FabricType | undefined): void => {

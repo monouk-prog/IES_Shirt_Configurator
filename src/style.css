@@ -996,6 +996,40 @@ textarea:focus-visible {
   cursor: not-allowed;
 }
 
+.trim-options-box {
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+}
+
+.trim-options-heading {
+  margin-bottom: 6px;
+}
+
+.trim-toggles-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.split-trim-row.is-enabled {
+  margin-bottom: 0;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.separate-trim-wrap {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.separate-trim-wrap .design-field {
+  margin-bottom: 0;
+}
+
 .split-trim-row input[type="checkbox"]:disabled {
   cursor: not-allowed;
 }
@@ -1562,6 +1596,29 @@ input[type="range"]:active::-moz-range-thumb {
   border-radius: var(--radius-sm);
   background: var(--surface-sunken);
   overflow: visible;
+  transition: opacity 0.12s, border-color 0.12s, box-shadow 0.12s;
+}
+
+.block-card.is-dragging {
+  opacity: 0.5;
+}
+
+.block-card.is-drop-target {
+  border-color: var(--accent);
+  box-shadow: 0 -2px 0 0 var(--accent);
+}
+
+.block-drag-handle {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1;
+  letter-spacing: -1px;
+  cursor: grab;
+  padding: 0 2px;
+}
+
+.block-drag-handle:active {
+  cursor: grabbing;
 }
 
 .block-card-header {
@@ -2321,6 +2378,17 @@ input[type="range"]:active::-moz-range-thumb {
   display: flex;
   align-items: baseline;
   gap: 8px;
+}
+
+.issue.is-clickable {
+  cursor: pointer;
+  transition: background 0.12s;
+}
+
+.issue.is-clickable:hover,
+.issue.is-clickable:focus-visible {
+  background: var(--surface-sunken);
+  outline: none;
 }
 
 .issue:last-child {

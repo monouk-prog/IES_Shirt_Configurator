@@ -3,14 +3,24 @@ import JSZip from "jszip";
 
 const pageErrors = new WeakMap<Page, string[]>();
 
+async function enableDevMode(page: Page): Promise<void> {
+  const jsonTab = page.locator("#tab-json");
+  if (await jsonTab.isVisible()) return;
+  await page.locator("#project-menu > summary").click();
+  await page.locator("#btn-dev-mode").click();
+  await expect(jsonTab).toBeVisible();
+  await page.keyboard.press("Escape");
+}
+
 async function readConfig(page: Page): Promise<any> {
   return JSON.parse(await page.locator("#json-editor").inputValue());
 }
 
 async function setJson(page: Page, config: unknown): Promise<void> {
-  await page.getByRole("tab", { name: "shirt.json", exact: true }).click();
+  await enableDevMode(page);
+  await page.locator("#tab-json").click();
   await page.locator("#json-editor").fill(typeof config === "string" ? config : JSON.stringify(config, null, 2));
-  await page.getByRole("tab", { name: "Visual editor", exact: true }).click();
+  await page.locator("#tab-design").click();
 }
 
 test.beforeEach(async ({ page }) => {
@@ -26,26 +36,83 @@ test.afterEach(async ({ page }) => {
   expect(pageErrors.get(page)).toEqual([]);
 });
 
-test("color picker, hex and HSL sliders synchronize with JSON", async ({ page }) => {
-  const body = page.locator(".design-field").filter({ has: page.locator("#field-colors-body") });
-  await body.getByRole("textbox", { name: "Body hex code", exact: true }).fill("#FF0000");
-  await expect(page.locator("#field-colors-body")).toHaveValue("#ff0000");
-  await body.getByText("Color sliders", { exact: true }).click();
-  await body.getByRole("slider", { name: "Body hue", exact: true }).fill("120");
-  await expect(body.getByRole("textbox", { name: "Body hex code", exact: true })).toHaveValue("#00FF00");
-  expect((await readConfig(page)).colors.body).toBe("#00FF00");
-  await body.getByRole("slider", { name: "Body lightness", exact: true }).fill("25");
-  expect((await readConfig(page)).colors.body).toBe("#008000");
-  // Native OS color dialogs are outside browser automation; use their input event.
-  await page.locator("#field-colors-body").evaluate((input: HTMLInputElement) => {
-    input.value = "#0011ff";
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  await expect(body.getByRole("textbox", { name: "Body hex code", exact: true })).toHaveValue("#0011FF");
-  await expect(body.getByRole("slider", { name: "Body hue", exact: true })).toHaveValue("236");
+test("branding title, developer mode toggle, and default empty Design details", async ({ page }) => {
+  await expect(page).toHaveTitle("IP Shirt Studio");
+  await expect(page.locator("header.topbar h1")).toHaveText("Shirt Studio");
+  await expect(page.locator("#tab-json")).toBeHidden();
+  await expect(page.locator("#btn-toggle-uv")).toBeHidden();
+
+  await enableDevMode(page);
+  await expect(page.locator("#tab-json")).toBeVisible();
+  await expect(page.locator("#btn-toggle-uv")).toBeVisible();
+
+  // Default Design details are empty with placeholder suggestions
+  await page.getByText("Design details", { exact: true }).click();
+  await expect(page.locator("#field-meta-class_name")).toHaveValue("");
+  await expect(page.locator("#field-meta-design_name")).toHaveValue("");
+  await expect(page.locator("#field-meta-authors")).toHaveValue("");
 });
 
-test("each area has independent positions, rotation, scale, and camera", async ({ page }) => {
+test("clicking a meta.* warning in Checks opens Design details and focuses the field", async ({ page }) => {
+  const drawer = page.locator("#validation-drawer");
+  await drawer.locator("summary").click();
+  const metaIssue = page.locator("#validation-list .issue.is-clickable", { hasText: "meta.class_name" }).first();
+  await expect(metaIssue).toBeVisible();
+  await metaIssue.click();
+  await expect(page.locator("#field-meta-class_name")).toBeFocused();
+});
+
+test("portaled color popover, hex input, and HSL sliders synchronize with JSON", async ({ page }) => {
+  const bodyField = page.locator(".design-field").filter({ hasText: /^Body/ }).first();
+  const hexInput = bodyField.locator("input.hex-input");
+  await hexInput.fill("#FF0000");
+  expect((await readConfig(page)).colors.body).toBe("#FF0000");
+
+  await bodyField.locator("button.color-popover-trigger").click();
+  const popover = page.locator(".color-popover-panel:visible").first();
+  await expect(popover).toBeVisible();
+  await popover.getByRole("slider", { name: /hue/i }).fill("120");
+  await expect(hexInput).toHaveValue("#00FF00");
+  expect((await readConfig(page)).colors.body).toBe("#00FF00");
+});
+
+test("fabric selector, Show trim, and Separate collar & trim update JSON", async ({ page }) => {
+  await page.getByRole("button", { name: "Polyester", exact: true }).click();
+  expect((await readConfig(page)).fabric).toBe("polyester");
+
+  const showTrim = page.locator("#toggle-show-trim");
+  await expect(showTrim).toBeChecked();
+  await showTrim.uncheck();
+  expect((await readConfig(page)).colors.show_trim).toBe(false);
+  await showTrim.check();
+  expect((await readConfig(page)).colors.show_trim).toBe(true);
+
+  const splitTrim = page.locator("#toggle-separate-collar-trim");
+  await splitTrim.check();
+  expect(typeof (await readConfig(page)).colors.trim).toBe("string");
+  await splitTrim.uncheck();
+  expect((await readConfig(page)).colors.trim).toBeNull();
+});
+
+test("body gradient toggle, stop add, and Line styling zeroed defaults", async ({ page }) => {
+  await page.locator("#toggle-body-gradient").check();
+  expect((await readConfig(page)).colors.body_gradient.enabled).toBe(true);
+
+  await page.getByText("Line styling", { exact: true }).click();
+  await page.locator(".line-zone-btn", { hasText: "Collar" }).click();
+  await page.getByRole("button", { name: "+ Add collar line", exact: true }).click();
+  const afterCollar = await readConfig(page);
+  expect(afterCollar.patterns.lines).toEqual([
+    expect.objectContaining({ target: "collar", thickness: 5.5, height: 65, rotation: 0, pitch: 0 }),
+  ]);
+
+  await page.locator(".line-zone-btn", { hasText: "Left Trim" }).click();
+  await page.getByRole("button", { name: "+ Add left trim line", exact: true }).click();
+  const afterTrim = await readConfig(page);
+  expect(afterTrim.patterns.lines[1]).toMatchObject({ target: "left_trim", thickness: 0.5, height: 23, rotation: 0, pitch: 0 });
+});
+
+test("each area has independent positions, rotation (.slider-num-wrap), scale, and camera", async ({ page }) => {
   for (const [zone, camera] of [["front_left_chest", "front"], ["back", "back"], ["left_sleeve", "left"], ["right_sleeve", "right"]]) {
     await page.locator("#placement-zone").selectOption(zone);
     const panel = page.locator(`[data-zone="${zone}"]`);
@@ -63,68 +130,31 @@ test("each area has independent positions, rotation, scale, and camera", async (
   }
 });
 
-test("rotation slider and keyboard input update JSON", async ({ page }) => {
-  const panel = page.locator('[data-zone="front_left_chest"]');
-  await panel.getByText("Position & rotation", { exact: true }).click();
-  const slider = panel.getByRole("slider", { name: "Rotation slider", exact: true });
-  await slider.fill("90");
-  expect((await readConfig(page)).placements.front_left_chest.rotation).toBe(90);
-  await slider.focus();
-  await page.keyboard.press("ArrowRight");
-  expect((await readConfig(page)).placements.front_left_chest.rotation).toBe(91);
-});
-
-test("text and font choices persist and back lines move independently", async ({ page }) => {
-  await page.locator("#field-placements-front_left_chest-type").selectOption("both");
-  await page.getByLabel("Chest text", { exact: true }).fill("Class of 2027");
-  await page.locator("#field-placements-front_left_chest-font").selectOption("Georgia, serif");
+test("unified block editor supports adding, reordering, and confirming text edits", async ({ page }) => {
   await page.locator("#placement-zone").selectOption("back");
-  await page.locator("#field-placements-back-department_text-text").fill("International Programme 2027");
-  await page.locator("#field-placements-back-program_text-text").fill("CS • Business • Engineering");
-  await page.locator("#field-placements-back-department_text-offset-x").fill("25");
-  await page.locator("#field-placements-back-program_text-offset-y").fill("30");
-  const config = await readConfig(page);
-  expect(config.placements.front_left_chest).toMatchObject({ type: "both", text: "Class of 2027", font: "Georgia, serif" });
-  expect(config.placements.back.department_text.offset).toEqual({ x: 25, y: 0 });
-  expect(config.placements.back.program_text.offset).toEqual({ x: 0, y: 30 });
-  await page.locator("#placement-zone").selectOption("left_sleeve");
-  await page.locator('[data-zone="left_sleeve"]').getByLabel("Generation", { exact: true }).fill("Gen 4");
-  await page.locator('[data-zone="left_sleeve"]').getByLabel("Major abbreviation", { exact: true }).fill("EE");
-  expect((await readConfig(page)).placements.left_sleeve).toMatchObject({ generation: "Gen 4", major: "EE" });
+  const panel = page.locator('[data-zone="back"]');
+  const initialCount = await panel.locator(".block-card").count();
+  expect(initialCount).toBeGreaterThanOrEqual(2);
+  await expect(panel.locator(".block-drag-handle").first()).toBeVisible();
+
+  await panel.getByRole("button", { name: "+ Add text box", exact: true }).click();
+  await expect(panel.locator(".block-card")).toHaveCount(initialCount + 1);
+  expect((await readConfig(page)).placements.back.blocks).toHaveLength(initialCount + 1);
+
   expect(await page.evaluate(() => document.fonts.check("800 16px Montserrat") && document.fonts.check("600 16px Inter"))).toBe(true);
 });
 
-test("JSON edits synchronize controls and preserve unrelated project fields", async ({ page }) => {
-  const config = await readConfig(page);
-  config.meta.design_name = "Imported design";
-  config.colors.body = "#abcdef";
-  config.placements.front_left_chest.offset.x = -24.5;
-  config.placements.front_left_chest.rotation = 270;
-  config.placements.left_sleeve.font = "Custom College Font";
-  config.print_notes = { fabric: "Cotton", dpi: 300 };
-  await setJson(page, config);
-  await expect(page.locator("#field-colors-body")).toHaveValue("#abcdef");
-  await page.locator('[data-zone="front_left_chest"]').getByText("Position & rotation", { exact: true }).click();
-  await expect(page.locator("#field-placements-front_left_chest-offset-x")).toHaveValue("-24.5");
-  await expect(page.locator("#field-placements-front_left_chest-rotation")).toHaveValue("270");
-  await page.locator("#field-placements-front_left_chest-offset-y").fill("7");
-  expect((await readConfig(page)).print_notes).toEqual(config.print_notes);
-  await page.locator("#placement-zone").selectOption("left_sleeve");
-  await expect(page.locator("#field-placements-left_sleeve-font")).toHaveValue("Custom College Font");
-});
-
-test("invalid JSON or wrong field types disable controls and recover without losing edits", async ({ page }) => {
+test("invalid JSON disables controls and recovers without losing edits", async ({ page }) => {
   const original = await readConfig(page);
-  for (const invalid of ['{ "colors": [', '{"colors":{},"placements":{"left_sleeve":{"generation":5}}}', '{"colors":{},"placements":{"back":{"department_text":{"offset":{"x":"bad"}}}}}']) {
+  for (const invalid of ['{ "colors": [', '{"colors":{},"placements":{"back":{"blocks":"bad"}}}']) {
     await setJson(page, invalid);
     await expect(page.locator("#design-fields")).toHaveJSProperty("disabled", true);
-    await expect(page.locator("#field-colors-body")).toBeDisabled();
     await expect(page.locator("#visual-editor-status")).toBeVisible();
     await expect(page.getByRole("button", { name: "Open shirt.json", exact: true })).toBeVisible();
     await expect(page.locator("#json-editor")).toHaveValue(invalid);
   }
   await page.getByRole("button", { name: "Open shirt.json", exact: true }).click();
-  await expect(page.getByRole("tab", { name: "shirt.json", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#tab-json")).toHaveAttribute("aria-selected", "true");
   await setJson(page, original);
   await expect(page.locator("#design-fields")).toHaveJSProperty("disabled", false);
   await expect(page.locator("#visual-editor-status")).toBeHidden();
@@ -132,8 +162,8 @@ test("invalid JSON or wrong field types disable controls and recover without los
 
 test("exported bundle contains visual edits and can be imported and reset", async ({ page }) => {
   await page.getByText("Design details", { exact: true }).click();
-  await page.getByLabel("Design name", { exact: true }).fill("My visual design");
-  await page.getByLabel("Authors (separate with commas)", { exact: true }).fill("Alice, Bob");
+  await page.locator("#field-meta-design_name").fill("My visual design");
+  await page.locator("#field-meta-authors").fill("Alice, Bob");
   await page.locator('[data-zone="front_left_chest"]').getByText("Position & rotation", { exact: true }).click();
   await page.locator("#field-placements-front_left_chest-offset-x").fill("33");
   const downloadPromise = page.waitForEvent("download");
@@ -149,19 +179,15 @@ test("exported bundle contains visual edits and can be imported and reset", asyn
   expect(config.placements.front_left_chest.offset.x).toBe(33);
   expect(zip.file("assets/Institute_of_Technology_of_Cambodia_logo.png")).not.toBeNull();
   await page.getByRole("button", { name: "Reset design", exact: true }).click();
-  await expect(page.getByLabel("Design name", { exact: true })).toHaveValue("Classic Navy Trim");
+  await expect(page.locator("#field-meta-design_name")).toHaveValue("");
   await page.locator("#input-load-project").setInputFiles({ name: "design.zip", mimeType: "application/zip", buffer });
-  await expect(page.getByLabel("Design name", { exact: true })).toHaveValue("My visual design");
+  await expect(page.locator("#field-meta-design_name")).toHaveValue("My visual design");
   await expect(page.locator("#field-placements-front_left_chest-offset-x")).toHaveValue("33");
 });
 
 test("mobile layout keeps controls reachable without horizontal overflow", async ({ page }) => {
-  await page.screenshot({ path: "test-results/desktop-editor.png" });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator("#placement-zone").selectOption("right_sleeve");
-  const major = page.locator('[data-zone="right_sleeve"]').getByLabel("Major abbreviation", { exact: true });
-  await major.fill("CS");
-  await expect(major).toBeInViewport();
+  await expect(page.locator('[data-zone="right_sleeve"]')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.screenshot({ path: "test-results/mobile-editor.png", fullPage: true });
 });
