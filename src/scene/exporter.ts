@@ -33,13 +33,12 @@ export async function exportVotingMockupPng(
   const tileW = 1024;
   const tileH = 768;
   const headerH = 140;
-  const footerH = 38;
   const gap = 24;
   const pad = 32;
 
   const sheet = document.createElement("canvas");
   sheet.width = pad * 2 + tileW * 2 + gap;
-  sheet.height = pad * 2 + headerH + tileH * 2 + gap + footerH;
+  sheet.height = pad * 2 + headerH + tileH * 2 + gap;
   const ctx = sheet.getContext("2d");
   if (!ctx) return;
 
@@ -48,11 +47,17 @@ export async function exportVotingMockupPng(
   ctx.fillRect(0, 0, sheet.width, sheet.height);
 
   // Color swatches on right side of header
+  const grad = config.colors?.body_gradient;
+  const extraStops = grad?.enabled
+    ? (Array.isArray(grad.stops) && grad.stops.length > 0
+      ? grad.stops
+      : grad.color_end ? [grad.color_end] : [])
+    : [];
   const swatchEntries: Array<[string, string]> = [
-    ["Body", config.colors?.body || "#F5F5F0"],
+    [extraStops.length > 0 ? "Body 1" : "Body", config.colors?.body || "#F5F5F0"],
+    ...extraStops.slice(0, 4).map((hex, i) => [`Body ${i + 2}`, hex] as [string, string]),
     ["Collar", config.colors?.collar || "#1B2A4A"],
     ["Placket", config.colors?.placket || "#1B2A4A"],
-    ["Cuffs*", config.colors?.cuffs || "#1B2A4A"],
     ["Buttons", config.colors?.buttons || "#FFFFFF"],
   ];
 
@@ -155,17 +160,6 @@ export async function exportVotingMockupPng(
     ctx.fillText(label, dx + 42, dy + 45);
     ctx.restore();
   }
-
-  // Footer note for cuff swatch limitation
-  ctx.fillStyle = "#64748b";
-  ctx.font = "400 16px Inter, system-ui, sans-serif";
-  ctx.textAlign = "right";
-  ctx.fillText(
-    "* Cuff color is recorded for production; this 3D model has no separate cuff material.",
-    sheet.width - pad,
-    sheet.height - pad + 4,
-  );
-  ctx.textAlign = "left";
 
   await new Promise<void>((resolve) => {
     sheet.toBlob((blob) => {

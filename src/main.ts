@@ -34,13 +34,17 @@ let poloModel: PoloModelHandle | null = null;
 let currentConfig: ShirtConfig = DEFAULT_CONFIG;
 let defaultJsonText = "";
 let placementDebug = false;
+let lastPlacementsKey = "";
+let assetsVersion = 0;
+let lastRenderedAssetsVersion = -1;
+let validationTimer = 0;
 const assets = new Map<string, LoadedAsset>();
 let previewTimer = 0;
 const visualEditor = new VisualEditor(
   () => jsonEditor.value,
   (text) => {
     jsonEditor.value = text;
-    applyJson();
+    applyJson(true);
   },
   (preset) => setCameraPreset(preset),
 );
@@ -83,6 +87,7 @@ async function addAssetFromBlob(path: string, blob: Blob): Promise<void> {
 }
 
 function renderAssetList(): void {
+  assetsVersion++;
   visualEditor.updateAssets(assets);
   assetsCountEl.textContent = `(${assets.size})`;
   assetListEl.innerHTML = "";
@@ -169,17 +174,35 @@ function renderValidationIssues(issues: ValidationIssue[]): void {
   }
 }
 
-function applyJson(): void {
+function applyJson(fromVisualEditor = false): void {
   const { config, issues } = parseAndValidateJson(jsonEditor.value, assets);
-  renderValidationIssues(issues);
+
+  if (fromVisualEditor) {
+    // Debounce validation DOM rebuilds while dragging sliders or typing rapidly.
+    window.clearTimeout(validationTimer);
+    validationTimer = window.setTimeout(() => renderValidationIssues(issues), 120);
+  } else {
+    window.clearTimeout(validationTimer);
+    renderValidationIssues(issues);
+  }
+
   visualEditor.sync(config);
   if (!config) return;
 
   currentConfig = config;
   poloModel?.applyColors(config.colors);
-  // Rebuilding projected geometry is expensive while dragging a control.
-  window.clearTimeout(previewTimer);
-  previewTimer = window.setTimeout(() => decalManager?.update(currentConfig, assets), 100);
+
+  // Only rebuild expensive 3D DecalGeometry when placements or assets actually change.
+  const placementsKey = JSON.stringify(config.placements ?? {});
+  const placementsChanged = placementsKey !== lastPlacementsKey || assetsVersion !== lastRenderedAssetsVersion;
+  if (placementsChanged) {
+    window.clearTimeout(previewTimer);
+    previewTimer = window.setTimeout(() => {
+      lastPlacementsKey = placementsKey;
+      lastRenderedAssetsVersion = assetsVersion;
+      decalManager?.update(currentConfig, assets);
+    }, 150);
+  }
 }
 
 const DEFAULT_LOGO_PATH = "assets/Institute_of_Technology_of_Cambodia_logo.png";
@@ -597,6 +620,8 @@ async function init(): Promise<void> {
       studio.renderer.capabilities.getMaxAnisotropy(),
     );
     decalManager.setShowDebug(placementDebug);
+    lastPlacementsKey = JSON.stringify(currentConfig.placements ?? {});
+    lastRenderedAssetsVersion = assetsVersion;
     decalManager.update(currentConfig, assets);
     studio.scene.add(decalManager.group);
 
@@ -612,6 +637,7 @@ init();
 
 window.addEventListener("beforeunload", () => {
   window.clearTimeout(previewTimer);
+  window.clearTimeout(validationTimer);
   for (const asset of assets.values()) {
     URL.revokeObjectURL(asset.url);
   }

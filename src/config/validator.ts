@@ -11,12 +11,13 @@ function validateStructure(document: Record<string, unknown>, issues: Validation
     }
     return value;
   };
-  const check = (path: string, type: "mapping" | "string" | "number" | "authors", nullable = false): void => {
+  const check = (path: string, type: "mapping" | "string" | "number" | "boolean" | "authors", nullable = false): void => {
     const value = valueAt(path);
     if (value === undefined || (nullable && value === null)) return;
     let valid = false;
     if (type === "mapping") valid = value !== null && typeof value === "object" && !Array.isArray(value);
     else if (type === "number") valid = typeof value === "number" && Number.isFinite(value);
+    else if (type === "boolean") valid = typeof value === "boolean";
     else if (type === "authors") valid = Array.isArray(value) && value.every((author) => typeof author === "string");
     else valid = typeof value === "string";
     if (!valid) issues.push({ level: "error", path, message: `Expected ${type === "authors" ? "a list of author names" : type === "mapping" ? "an object" : `a ${type}`}.` });
@@ -25,7 +26,38 @@ function validateStructure(document: Record<string, unknown>, issues: Validation
   for (const section of ["meta", "colors", "placements", "patterns"]) check(section, "mapping");
   for (const key of ["class_name", "design_name"]) check(`meta.${key}`, "string");
   check("meta.authors", "authors");
-  for (const key of ["body", "collar", "placket", "cuffs", "buttons"]) check(`colors.${key}`, "string");
+  for (const key of ["body", "collar", "trim", "placket", "buttons"]) check(`colors.${key}`, "string");
+  check("colors.body_gradient", "mapping", true);
+  check("colors.body_gradient.enabled", "boolean");
+  check("colors.body_gradient.color_end", "string");
+  check("colors.body_gradient.angle", "number");
+  const gradStops = valueAt("colors.body_gradient.stops");
+  if (gradStops !== undefined && (!Array.isArray(gradStops) || !gradStops.every((s) => typeof s === "string"))) {
+    issues.push({ level: "error", path: "colors.body_gradient.stops", message: "Expected an array of hex color strings." });
+  }
+  const gradPositions = valueAt("colors.body_gradient.positions");
+  if (gradPositions !== undefined && (!Array.isArray(gradPositions) || !gradPositions.every((p) => typeof p === "number" && Number.isFinite(p)))) {
+    issues.push({ level: "error", path: "colors.body_gradient.positions", message: "Expected an array of numeric percentages (0–100)." });
+  }
+  const gradLayers = valueAt("colors.body_gradient.layers");
+  if (gradLayers !== undefined) {
+    if (!Array.isArray(gradLayers)) {
+      issues.push({ level: "error", path: "colors.body_gradient.layers", message: "Expected an array of gradient layer objects." });
+    } else {
+      gradLayers.forEach((layer, idx) => {
+        if (!layer || typeof layer !== "object" || Array.isArray(layer)) {
+          issues.push({ level: "error", path: `colors.body_gradient.layers[${idx}]`, message: "Expected a gradient layer object." });
+          return;
+        }
+        check(`colors.body_gradient.layers.${idx}.angle`, "number");
+        check(`colors.body_gradient.layers.${idx}.opacity`, "number");
+        const layerStops = (layer as Record<string, unknown>).stops;
+        if (!Array.isArray(layerStops) || !layerStops.every((s) => typeof s === "string")) {
+          issues.push({ level: "error", path: `colors.body_gradient.layers[${idx}].stops`, message: "Expected an array of hex color strings." });
+        }
+      });
+    }
+  }
 
   for (const zone of ["front_left_chest", "back", "left_sleeve", "right_sleeve"]) {
     const path = `placements.${zone}`;
@@ -113,8 +145,32 @@ export function parseAndValidateJson(
 
   const raw = parsed as Partial<ShirtConfig>;
 
+  // Validate required Design Details (non-blocking warnings)
+  const meta = raw.meta;
+  if (!meta?.class_name?.trim()) {
+    issues.push({
+      level: "warning",
+      path: "meta.class_name",
+      message: "Class name is required (fill in Design details).",
+    });
+  }
+  if (!meta?.design_name?.trim()) {
+    issues.push({
+      level: "warning",
+      path: "meta.design_name",
+      message: "Design name is required (fill in Design details).",
+    });
+  }
+  if (!meta?.authors || meta.authors.filter((a) => a.trim()).length === 0) {
+    issues.push({
+      level: "warning",
+      path: "meta.authors",
+      message: "At least one author name is required (fill in Design details).",
+    });
+  }
+
   // Validate colors
-  const colors = raw.colors;
+  const colors = raw.colors as (Partial<ShirtConfig["colors"]> & { cuffs?: unknown }) | undefined;
   if (!colors || typeof colors !== "object") {
     issues.push({
       level: "error",
@@ -122,13 +178,61 @@ export function parseAndValidateJson(
       message: "Missing required 'colors' section.",
     });
   } else {
-    for (const key of ["body", "collar", "placket", "cuffs", "buttons"] as const) {
+    if ("cuffs" in colors && colors.cuffs !== undefined) {
+      issues.push({
+        level: "warning",
+        path: "colors.cuffs",
+        message: "Cuff color has been removed and is no longer supported. Remove 'colors.cuffs' from shirt.json.",
+      });
+    }
+    for (const key of ["body", "collar", "placket", "buttons"] as const) {
       const val = colors[key];
       if (!val || typeof val !== "string" || !HEX_COLOR_RE.test(val)) {
         issues.push({
           level: "warning",
           path: `colors.${key}`,
           message: `Color '${key}' should be a valid hex code (e.g. #1B2A4A).`,
+        });
+      }
+    }
+    if (colors.trim !== undefined && (!colors.trim || !HEX_COLOR_RE.test(colors.trim))) {
+      issues.push({
+        level: "warning",
+        path: "colors.trim",
+        message: "Color 'trim' should be a valid hex code (e.g. #1B2A4A).",
+      });
+    }
+    if (colors.body_gradient?.enabled) {
+      const extraStops = Array.isArray(colors.body_gradient.stops) && colors.body_gradient.stops.length > 0
+        ? colors.body_gradient.stops
+        : colors.body_gradient.color_end ? [colors.body_gradient.color_end] : [];
+      if (extraStops.length === 0) {
+        issues.push({
+          level: "warning",
+          path: "colors.body_gradient.stops",
+          message: "Gradient is enabled but has no extra color stops.",
+        });
+      }
+      extraStops.forEach((stop, index) => {
+        if (!HEX_COLOR_RE.test(stop || "")) {
+          issues.push({
+            level: "warning",
+            path: `colors.body_gradient.stops[${index}]`,
+            message: `Gradient stop ${index + 2} should be a valid hex code (e.g. #1B2A4A).`,
+          });
+        }
+      });
+      if (Array.isArray(colors.body_gradient.layers)) {
+        colors.body_gradient.layers.forEach((layer, layerIdx) => {
+          layer.stops?.forEach((stop, stopIdx) => {
+            if (!HEX_COLOR_RE.test(stop || "")) {
+              issues.push({
+                level: "warning",
+                path: `colors.body_gradient.layers[${layerIdx}].stops[${stopIdx}]`,
+                message: `Gradient layer ${layerIdx + 2} color ${stopIdx + 1} should be a valid hex code.`,
+              });
+            }
+          });
         });
       }
     }

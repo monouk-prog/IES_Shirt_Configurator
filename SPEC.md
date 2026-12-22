@@ -75,15 +75,15 @@ Inspected Blender-exported glTF v2 structure (`~8.3 MB`, no Draco/KTX2 extension
 ```json
 {
   "meta": {
-    "class_name": "Class A",
-    "design_name": "Classic Navy Trim",
-    "authors": ["Student Name"]
+    "class_name": "",
+    "design_name": "",
+    "authors": []
   },
   "colors": {
     "body": "#F5F5F0",
+    "body_gradient": { "enabled": false, "stops": ["#1B2A4A"], "angle": 0 },
     "collar": "#1B2A4A",
     "placket": "#1B2A4A",
-    "cuffs": "#1B2A4A",
     "buttons": "#FFFFFF"
   },
   "patterns": {

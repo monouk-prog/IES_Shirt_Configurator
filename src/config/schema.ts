@@ -49,6 +49,25 @@ export interface SleevePlacement {
   rotation?: number;
 }
 
+export interface GradientLayer {
+  angle: number;
+  stops: string[];
+  opacity?: number;
+}
+
+export interface BodyGradientConfig {
+  enabled: boolean;
+  /** Legacy 2-stop end color (kept for compatibility when stops is omitted). */
+  color_end?: string;
+  /** Extra gradient color stops after `colors.body` (total stops = 1 + stops.length, max 5 total). */
+  stops?: string[];
+  /** Optional percentage position (0–100) for each total stop [body, ...stops]. */
+  positions?: number[];
+  angle: number;
+  /** Optional additional gradient layers blended at their own angles (max 2 extra layers). */
+  layers?: GradientLayer[];
+}
+
 export interface ShirtConfig {
   meta: {
     class_name: string;
@@ -57,9 +76,10 @@ export interface ShirtConfig {
   };
   colors: {
     body: string;
+    body_gradient?: BodyGradientConfig;
     collar: string;
+    trim?: string;
     placket: string;
-    cuffs: string;
     buttons: string;
   };
   patterns?: {
@@ -91,15 +111,19 @@ export interface LoadedAsset {
 
 export const DEFAULT_CONFIG: ShirtConfig = {
   meta: {
-    class_name: "Class A",
-    design_name: "Classic Navy Trim",
-    authors: ["Student Name"],
+    class_name: "",
+    design_name: "",
+    authors: [],
   },
   colors: {
     body: "#F5F5F0",
+    body_gradient: {
+      enabled: false,
+      stops: ["#1B2A4A"],
+      angle: 0,
+    },
     collar: "#1B2A4A",
     placket: "#1B2A4A",
-    cuffs: "#1B2A4A",
     buttons: "#FFFFFF",
   },
   patterns: {

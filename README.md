@@ -93,3 +93,23 @@ The app loads `public/models/polo_shirt.glb`. When editing and re-exporting the 
 ### Note on the current code workaround
 
 Because the current `public/models/polo_shirt.glb` still has `cotton_jersey_anisotropy_rotation_4k` connected to `Base Color`, [src/scene/poloModel.ts](src/scene/poloModel.ts) temporarily disposes and clears `bodyEntry.mat.map` while keeping `normalMap` so `colors.body` renders at its true brightness. Once you re-export with a proper albedo/diffuse map, you can remove those lines in `src/scene/poloModel.ts` to re-enable the fabric base color map.
+
+## Planned fixes and features
+
+### Design Details
+- [x] Add greyed-out placeholder suggestions inside the `Design Details` input boxes (Class name, Design name, Authors).
+- [x] Mark `Design Details` fields as required. Enforce with **non-blocking warnings** in `Checks` and the status badge on `Export Mockup PNG` (matching the existing validation approach).
+
+### Shirt Color
+- [ ] Separate **Collar** and **Trim** color controls with a toggle for independent coloring. Keep both linked to the current trim material (`hard_FRONT_1193789*`) for now, label the toggle as **"Not implemented yet"**, and complete full independent preview once the GLB splits collar and trim into separate materials. *(UI toggle added; GLB material split still pending.)*
+- [x] Add a **color gradient** and **gradient orientation** control for the shirt **body only**, implemented procedurally (e.g., 3D position-based shader) so it renders smoothly despite the GLB's tiling UVs. *(Includes multi-stop colors, multi-knob distribution slider, and up to 3 oriented layers.)*
+- [x] Remove **Cuffs** color selection completely from the UI, JSON schema/template, and PNG export swatches/footer. Emit a **warning** if an uploaded older `shirt.json` still contains `colors.cuffs`.
+
+### Artwork & Lettering
+- [ ] Replace the per-zone hardcoded input forms with a unified **block-based editor** shared by all 4 areas:
+  - Keep the current default ITC logo, back text, and sleeve labels preloaded as blocks on initial load; newly added or cleared areas start empty.
+  - Provide three add bars in every area: **Add text box**, **Add image**, and **Add line styling**.
+  - Default to **top-down stacking** based on added order with configurable gap/padding and drag/arrow reordering, plus optional per-block X/Y offset for freeform nudges.
+- [ ] **Rich text box block:** Replace single-line text inputs with a multi-line rich text editor supporting alignment (left, center, right, justify) and per-selection formatting (**color**, **font size**, **bold**, **italic**). Store content as structured JSON spans/runs (plus block alignment) so 2D canvas decal rendering stays clean and deterministic.
+- [ ] **Image block:** Keep existing image controls (asset picker, scale, rotation, X/Y offset).
+- [ ] **Line styling block:** Add as a **"Coming soon"** placeholder option for now.

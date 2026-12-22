@@ -1,7 +1,7 @@
-import type { LoadedAsset, ShirtConfig, ValidationIssue } from "../config/schema";
+import type { GradientLayer, LoadedAsset, ShirtConfig, ValidationIssue } from "../config/schema";
 import type { CameraPreset } from "../scene/studio";
 
-type FieldValue = string | number | string[] | { x: number; y: number } | null;
+type FieldValue = string | number | boolean | string[] | number[] | GradientLayer[] | { x: number; y: number } | null;
 type ConfigMapping = Record<string, unknown>;
 
 interface FieldBinding {
@@ -196,11 +196,28 @@ export class VisualEditor {
     return { row, id };
   }
 
-  private textField(parent: HTMLElement, title: string, path: string, fallback = "", authors = false): void {
+  private textField(
+    parent: HTMLElement,
+    title: string,
+    path: string,
+    fallback = "",
+    authors = false,
+    options?: { placeholder?: string; required?: boolean },
+  ): void {
     const { row, id } = this.labeledField(parent, title, path);
     const input = element("input", "design-input");
     input.type = "text";
     input.id = id;
+    if (options?.placeholder) input.placeholder = options.placeholder;
+    if (options?.required) {
+      input.required = true;
+      const label = row.querySelector("label");
+      if (label) {
+        const star = element("span", "field-required", " *");
+        star.title = "Required";
+        label.append(star);
+      }
+    }
     input.addEventListener("input", () => {
       const value = authors ? input.value.split(",").map((author) => author.trim()).filter(Boolean) : input.value;
       this.write(path, value);
@@ -231,7 +248,7 @@ export class VisualEditor {
     row.append(input);
     this.bindings.push({ sync: (config) => {
       const value = String(getValue(config, path, fallback));
-      if (input.value !== value) input.value = value;
+      if (document.activeElement !== input && input.value !== value) input.value = value;
     } });
     return input;
   }
@@ -305,7 +322,7 @@ export class VisualEditor {
       picker.value = normalized;
       if (document.activeElement !== hex) hex.value = color;
       sliders.forEach(({ slider, output }, index) => {
-        slider.value = String(Math.round(hsl[index]));
+        if (document.activeElement !== slider) slider.value = String(Math.round(hsl[index]));
         output.value = `${Math.round(hsl[index])}${index === 0 ? "°" : "%"}`;
       });
     } });
@@ -378,9 +395,9 @@ export class VisualEditor {
       const scale = Number(getValue(config, `${path}.scale`, 1));
       const angle = Number(getValue(config, `${path}.rotation`, 0));
       const angleText = String(angle);
-      if (degrees.value !== angleText) degrees.value = angleText;
+      if (document.activeElement !== degrees && degrees.value !== angleText) degrees.value = angleText;
       const normalized = angle >= -180 && angle <= 180 ? angle : ((angle + 180) % 360 + 360) % 360 - 180;
-      slider.value = String(normalized);
+      if (document.activeElement !== slider) slider.value = String(normalized);
       slider.setAttribute("aria-valuetext", `${angle} degrees`);
       degrees.title = "Rotation in degrees; 0 keeps the original orientation";
 
@@ -410,14 +427,24 @@ export class VisualEditor {
 
   private buildDesignDetails(): void {
     const { content, meta } = this.section("Design details", false);
-    this.textField(content, "Class name", "meta.class_name");
-    this.textField(content, "Design name", "meta.design_name");
-    this.textField(content, "Authors (separate with commas)", "meta.authors", "", true);
+    this.textField(content, "Class name", "meta.class_name", "", false, {
+      placeholder: "e.g., Class A",
+      required: true,
+    });
+    this.textField(content, "Design name", "meta.design_name", "", false, {
+      placeholder: "e.g., Classic Navy Trim",
+      required: true,
+    });
+    this.textField(content, "Authors (separate with commas)", "meta.authors", "", true, {
+      placeholder: "e.g., Alice, Bob",
+      required: true,
+    });
     this.bindings.push({ sync: (config) => {
       const className = String(getValue(config, "meta.class_name", "") ?? "").trim();
       const designName = String(getValue(config, "meta.design_name", "") ?? "").trim();
       const summary = [className, designName].filter(Boolean).join(" · ");
-      meta.textContent = summary || "Not set";
+      meta.textContent = summary || "Required";
+      meta.classList.toggle("is-adjusted", !className || !designName);
     } });
   }
 
@@ -428,13 +455,368 @@ export class VisualEditor {
     this.colorField(primaryGrid, "Body", "colors.body", "#F5F5F0");
     this.colorField(primaryGrid, "Collar / trim", "colors.collar", "#1B2A4A");
 
+    // Separate collar & trim toggle (not implemented on current single-material GLB)
+    const splitRow = element("label", "toggle-row split-trim-row");
+    const splitCheckbox = element("input");
+    splitCheckbox.type = "checkbox";
+    splitCheckbox.id = "toggle-separate-collar-trim";
+    splitCheckbox.disabled = true;
+    const splitLabel = element("span", "", "Separate collar & trim");
+    const pendingTag = element("span", "status-chip-pending", "Not implemented yet");
+    splitRow.append(splitCheckbox, splitLabel, pendingTag);
+    content.append(splitRow);
+    content.append(element("p", "field-help split-trim-note", "Requires splitting the collar and trim materials in the 3D model."));
+
+    // Procedural body color gradient controls
+    const gradBox = element("div", "gradient-box");
+    const gradToggleRow = element("label", "toggle-row");
+    const gradCheckbox = element("input");
+    gradCheckbox.type = "checkbox";
+    gradCheckbox.id = "field-colors-body_gradient-enabled";
+    gradToggleRow.append(gradCheckbox, element("span", "", "Body color gradient"));
+    gradBox.append(gradToggleRow);
+
+    const gradBody = element("div", "gradient-body");
+    gradBody.hidden = true;
+    const gradPreview = element("div", "gradient-preview");
+    gradBody.append(gradPreview);
+
+    const stopsLabel = element("p", "field-label", "Extra color stops (after Body)");
+    gradBody.append(stopsLabel);
+    const stopsList = element("div", "gradient-stops-list");
+    gradBody.append(stopsList);
+
+    const addStopBtn = element("button", "preset-chip gradient-add-btn", "+ Add color stop");
+    addStopBtn.type = "button";
+    gradBody.append(addStopBtn);
+
+    // Single multi-knob gradient distribution slider (0–100% across [Body, ...extras])
+    const distHeader = element("div", "gradient-dist-header");
+    distHeader.append(element("span", "field-label", "Distribution"));
+    const evenDistBtn = element("button", "btn-link gradient-even-btn", "Even");
+    evenDistBtn.type = "button";
+    distHeader.append(evenDistBtn);
+
+    const multiTrackWrap = element("div", "gradient-multi-wrap");
+    const multiTrack = element("div", "gradient-multi-track");
+    const knobsLayer = element("div", "gradient-multi-knobs");
+    multiTrackWrap.append(multiTrack, knobsLayer);
+    const distReadout = element("p", "gradient-dist-readout");
+    gradBody.append(distHeader, multiTrackWrap, distReadout);
+
+    const evenPositions = (totalCount: number): number[] =>
+      totalCount <= 1
+        ? [0]
+        : Array.from({ length: totalCount }, (_, i) => Math.round((i / (totalCount - 1)) * 100));
+
+    let currentBodyHex = "#F5F5F0";
+    let currentStops: string[] = ["#1B2A4A"];
+    let currentPositions: number[] = [0, 100];
+
+    const updateDistReadout = (positions: number[]): void => {
+      distReadout.textContent = positions
+        .map((p, i) => `${i === 0 ? "Body" : `S${i + 1}`} ${Math.round(p)}%`)
+        .join(" · ");
+    };
+
+    const updateMultiTrackGradient = (bodyHex: string, stops: string[], positions: number[]): void => {
+      const sorted = [bodyHex, ...stops]
+        .map((hex, i) => ({ hex, pos: positions[i] ?? 0 }))
+        .sort((a, b) => a.pos - b.pos)
+        .map(({ hex, pos }) => `${hex} ${Math.round(pos)}%`)
+        .join(", ");
+      multiTrack.style.background = `linear-gradient(90deg, ${sorted})`;
+    };
+
+    const renderDistribution = (positions: number[], bodyHex = currentBodyHex, stops = currentStops): void => {
+      currentPositions = positions.slice();
+      knobsLayer.replaceChildren();
+      const colors = [bodyHex, ...stops];
+      currentPositions.forEach((pct, index) => {
+        const knob = element("button", "gradient-knob");
+        knob.type = "button";
+        knob.role = "slider";
+        knob.setAttribute("aria-label", `${index === 0 ? "Body" : `Gradient stop ${index + 1}`} position`);
+        knob.setAttribute("aria-valuemin", "0");
+        knob.setAttribute("aria-valuemax", "100");
+        knob.setAttribute("aria-valuenow", String(Math.round(pct)));
+        knob.style.left = `${Math.max(0, Math.min(100, pct))}%`;
+        knob.style.backgroundColor = normalizedHex(/^#([\da-f]{3}|[\da-f]{6}|[\da-f]{8})$/i.test(colors[index] || "") ? colors[index] : "#1B2A4A");
+        knob.title = `${index === 0 ? "Body" : `Stop ${index + 1}`}: ${Math.round(pct)}% (drag or use arrow keys)`;
+
+        const commitPos = (nextPct: number): void => {
+          const clamped = Math.max(0, Math.min(100, Math.round(nextPct)));
+          const next = currentPositions.slice();
+          next[index] = clamped;
+          currentPositions = next;
+          knob.style.left = `${clamped}%`;
+          knob.setAttribute("aria-valuenow", String(clamped));
+          knob.title = `${index === 0 ? "Body" : `Stop ${index + 1}`}: ${clamped}% (drag or use arrow keys)`;
+          updateMultiTrackGradient(currentBodyHex, currentStops, next);
+          updateDistReadout(next);
+          this.write("colors.body_gradient.positions", next);
+        };
+
+        const moveAtPointer = (event: PointerEvent): void => {
+          const bounds = multiTrack.getBoundingClientRect();
+          if (bounds.width <= 0) return;
+          const pctFromX = ((event.clientX - bounds.left) / bounds.width) * 100;
+          commitPos(pctFromX);
+        };
+
+        knob.addEventListener("pointerdown", (event) => {
+          if (event.button !== 0 || this.fields.disabled) return;
+          event.preventDefault();
+          knob.focus();
+          knob.setPointerCapture(event.pointerId);
+          moveAtPointer(event);
+        });
+        knob.addEventListener("pointermove", (event) => {
+          if (knob.hasPointerCapture(event.pointerId)) moveAtPointer(event);
+        });
+        knob.addEventListener("keydown", (event) => {
+          const step = event.shiftKey ? 5 : 1;
+          if (event.key === "ArrowLeft" || event.key === "ArrowDown") {
+            event.preventDefault();
+            commitPos(currentPositions[index] - step);
+          } else if (event.key === "ArrowRight" || event.key === "ArrowUp") {
+            event.preventDefault();
+            commitPos(currentPositions[index] + step);
+          } else if (event.key === "Home") {
+            event.preventDefault();
+            commitPos(0);
+          } else if (event.key === "End") {
+            event.preventDefault();
+            commitPos(100);
+          }
+        });
+
+        knobsLayer.append(knob);
+      });
+      updateMultiTrackGradient(bodyHex, stops, currentPositions);
+      updateDistReadout(currentPositions);
+    };
+    renderDistribution(currentPositions);
+
+    evenDistBtn.addEventListener("click", () => {
+      this.write("colors.body_gradient.positions", evenPositions(1 + currentStops.length));
+    });
+    const renderStops = (stops: string[]): void => {
+      currentStops = stops.length > 0 ? stops.slice(0, 4) : ["#1B2A4A"];
+      stopsList.replaceChildren();
+      currentStops.forEach((hex, index) => {
+        const stopRow = element("div", "gradient-stop-row");
+        const stopName = element("span", "gradient-stop-label", `Stop ${index + 2}`);
+        const picker = element("input", "color-picker");
+        picker.type = "color";
+        picker.value = normalizedHex(/^#([\da-f]{3}|[\da-f]{6}|[\da-f]{8})$/i.test(hex) ? hex : "#1B2A4A");
+        picker.setAttribute("aria-label", `Gradient stop ${index + 2} color`);
+        const hexInput = element("input", "design-input hex-input");
+        hexInput.type = "text";
+        hexInput.value = hex;
+        hexInput.pattern = "#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})";
+        hexInput.spellcheck = false;
+        hexInput.setAttribute("aria-label", `Gradient stop ${index + 2} hex code`);
+
+        const commitStop = (value: string): void => {
+          const next = currentStops.slice();
+          next[index] = value;
+          this.write("colors.body_gradient.stops", next);
+        };
+        picker.addEventListener("input", () => commitStop(picker.value.toUpperCase()));
+        hexInput.addEventListener("input", () => {
+          if (hexInput.value && hexInput.validity.valid) commitStop(hexInput.value.toUpperCase());
+        });
+
+        const removeBtn = element("button", "gradient-stop-remove", "×");
+        removeBtn.type = "button";
+        removeBtn.title = `Remove stop ${index + 2}`;
+        removeBtn.setAttribute("aria-label", `Remove gradient stop ${index + 2}`);
+        removeBtn.disabled = currentStops.length <= 1;
+        removeBtn.addEventListener("click", () => {
+          if (currentStops.length <= 1) return;
+          const next = currentStops.filter((_, i) => i !== index);
+          this.writeChanges([
+            ["colors.body_gradient.stops", next],
+            ["colors.body_gradient.positions", evenPositions(1 + next.length)],
+          ]);
+        });
+
+        stopRow.append(stopName, picker, hexInput, removeBtn);
+        stopsList.append(stopRow);
+      });
+      addStopBtn.disabled = currentStops.length >= 4;
+      addStopBtn.textContent = currentStops.length >= 4 ? "Max 5 colors reached" : "+ Add color stop";
+    };
+    renderStops(currentStops);
+
+    addStopBtn.addEventListener("click", () => {
+      if (currentStops.length >= 4) return;
+      const fallbackColors = ["#1B2A4A", "#0F766E", "#B45309", "#111827"];
+      const nextColor = fallbackColors[currentStops.length % fallbackColors.length];
+      const nextStops = [...currentStops, nextColor];
+      this.writeChanges([
+        ["colors.body_gradient.stops", nextStops],
+        ["colors.body_gradient.positions", evenPositions(1 + nextStops.length)],
+      ]);
+    });
+
+    const angleRow = element("label", "gradient-angle-row");
+    angleRow.htmlFor = "field-colors-body_gradient-angle";
+    const angleLabel = element("span", "field-label", "Orientation");
+    const angleSlider = element("input");
+    angleSlider.type = "range";
+    angleSlider.id = angleRow.htmlFor;
+    angleSlider.min = "-180";
+    angleSlider.max = "180";
+    angleSlider.step = "1";
+    const angleOut = element("output", "gradient-angle-out");
+    angleRow.append(angleLabel, angleSlider, angleOut);
+    gradBody.append(angleRow);
+
+    const presetRow = element("div", "gradient-presets");
+    for (const [label, angle] of [["Top → Bottom", 0], ["Left → Right", 90], ["Diagonal", 45]] as const) {
+      const btn = element("button", "preset-chip", label);
+      btn.type = "button";
+      btn.addEventListener("click", () => {
+        this.write("colors.body_gradient.angle", angle);
+      });
+      presetRow.append(btn);
+    }
+    gradBody.append(presetRow);
+
+    // Optional extra gradient layers with independent orientation & blend opacity
+    const layersWrap = element("div", "gradient-layers");
+    gradBody.append(layersWrap);
+    const layersList = element("div", "gradient-layers-list");
+    const addLayerBtn = element("button", "preset-chip gradient-add-btn", "+ Add gradient layer");
+    addLayerBtn.type = "button";
+    layersWrap.append(layersList, addLayerBtn);
+
+    let currentLayers: GradientLayer[] = [];
+    const renderLayers = (layers: GradientLayer[]): void => {
+      currentLayers = layers.slice(0, 2).map((l) => ({
+        angle: Number.isFinite(l.angle) ? l.angle : 90,
+        opacity: Number.isFinite(l.opacity) ? l.opacity : 0.5,
+        stops: Array.isArray(l.stops) && l.stops.length >= 2 ? [l.stops[0], l.stops[1]] : ["#0F766E", "#1B2A4A"],
+      }));
+      layersList.replaceChildren();
+      currentLayers.forEach((layer, idx) => {
+        const box = element("div", "gradient-layer-card");
+        const header = element("div", "gradient-layer-header");
+        header.append(element("span", "gradient-layer-title", `Gradient layer ${idx + 2}`));
+        const remove = element("button", "gradient-stop-remove", "×");
+        remove.type = "button";
+        remove.title = `Remove gradient layer ${idx + 2}`;
+        remove.setAttribute("aria-label", `Remove gradient layer ${idx + 2}`);
+        remove.addEventListener("click", () => {
+          const next = currentLayers.filter((_, i) => i !== idx);
+          this.write("colors.body_gradient.layers", next);
+        });
+        header.append(remove);
+
+        const preview = element("div", "gradient-preview layer-preview");
+        preview.style.background = `linear-gradient(${180 - layer.angle}deg, ${layer.stops[0]}, ${layer.stops[1]})`;
+        box.append(header, preview);
+
+        const colorPair = element("div", "gradient-layer-colors");
+        [0, 1].forEach((stopIdx) => {
+          const cell = element("div", "gradient-stop-row layer-stop-row");
+          const picker = element("input", "color-picker");
+          picker.type = "color";
+          picker.value = normalizedHex(/^#([\da-f]{3}|[\da-f]{6}|[\da-f]{8})$/i.test(layer.stops[stopIdx]) ? layer.stops[stopIdx] : "#0F766E");
+          picker.setAttribute("aria-label", `Layer ${idx + 2} color ${stopIdx + 1}`);
+          const hexInput = element("input", "design-input hex-input");
+          hexInput.type = "text";
+          hexInput.value = layer.stops[stopIdx];
+          hexInput.pattern = "#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})";
+          hexInput.spellcheck = false;
+          hexInput.setAttribute("aria-label", `Layer ${idx + 2} hex ${stopIdx + 1}`);
+          const commitColor = (val: string): void => {
+            const next = currentLayers.map((item, i) => i === idx
+              ? { ...item, stops: item.stops.map((c, si) => (si === stopIdx ? val : c)) }
+              : item);
+            this.write("colors.body_gradient.layers", next);
+          };
+          picker.addEventListener("input", () => commitColor(picker.value.toUpperCase()));
+          hexInput.addEventListener("input", () => {
+            if (hexInput.value && hexInput.validity.valid) commitColor(hexInput.value.toUpperCase());
+          });
+          cell.append(picker, hexInput);
+          colorPair.append(cell);
+        });
+        box.append(colorPair);
+
+        const lAngleRow = element("label", "gradient-angle-row");
+        const lAngleSlider = element("input");
+        lAngleSlider.type = "range";
+        lAngleSlider.min = "-180";
+        lAngleSlider.max = "180";
+        lAngleSlider.step = "1";
+        lAngleSlider.value = String(layer.angle);
+        const lAngleOut = element("output", "gradient-angle-out", `${Math.round(layer.angle)}°`);
+        lAngleSlider.addEventListener("input", () => {
+          const val = lAngleSlider.valueAsNumber;
+          lAngleOut.value = `${val}°`;
+          const next = currentLayers.map((item, i) => (i === idx ? { ...item, angle: val } : item));
+          this.write("colors.body_gradient.layers", next);
+        });
+        lAngleRow.append(element("span", "field-label", "Orientation"), lAngleSlider, lAngleOut);
+
+        const lOpacityRow = element("label", "gradient-angle-row");
+        const lOpacitySlider = element("input");
+        lOpacitySlider.type = "range";
+        lOpacitySlider.min = "0.1";
+        lOpacitySlider.max = "1";
+        lOpacitySlider.step = "0.05";
+        lOpacitySlider.value = String(layer.opacity ?? 0.5);
+        const lOpacityOut = element("output", "gradient-angle-out", `${Math.round((layer.opacity ?? 0.5) * 100)}%`);
+        lOpacitySlider.addEventListener("input", () => {
+          const val = lOpacitySlider.valueAsNumber;
+          lOpacityOut.value = `${Math.round(val * 100)}%`;
+          const next = currentLayers.map((item, i) => (i === idx ? { ...item, opacity: val } : item));
+          this.write("colors.body_gradient.layers", next);
+        });
+        lOpacityRow.append(element("span", "field-label", "Blend"), lOpacitySlider, lOpacityOut);
+
+        box.append(lAngleRow, lOpacityRow);
+        layersList.append(box);
+      });
+      addLayerBtn.disabled = currentLayers.length >= 2;
+      addLayerBtn.textContent = currentLayers.length >= 2 ? "Max 3 layers reached" : "+ Add gradient layer";
+    };
+    renderLayers(currentLayers);
+
+    addLayerBtn.addEventListener("click", () => {
+      if (currentLayers.length >= 2) return;
+      const defaultLayer: GradientLayer = currentLayers.length === 0
+        ? { angle: 90, opacity: 0.5, stops: ["#0F766E", "#1B2A4A"] }
+        : { angle: 45, opacity: 0.4, stops: ["#B45309", "#111827"] };
+      this.write("colors.body_gradient.layers", [...currentLayers, defaultLayer]);
+    });
+
+    gradCheckbox.addEventListener("change", () => {
+      this.writeChanges([
+        ["colors.body_gradient.enabled", gradCheckbox.checked],
+        ["colors.body_gradient.stops", currentStops],
+        ["colors.body_gradient.angle", Number(angleSlider.value) || 0],
+      ]);
+    });
+    angleSlider.addEventListener("input", () => {
+      angleOut.value = `${angleSlider.value}°`;
+      this.write("colors.body_gradient.angle", angleSlider.valueAsNumber);
+    });
+
+    gradBox.append(gradBody);
+    content.append(gradBox);
+
+    // Remaining trim colors (cuffs removed from schema & UI)
     const trimDetails = element("details", "trim-colors-details");
     const trimSummary = element("summary", "trim-colors-summary");
     trimSummary.append(element("span", "section-label", "More trim colors"));
     const dots = element("span", "color-dots");
     const trimDefs = [
       ["Placket", "placket", "#1B2A4A"],
-      ["Cuffs", "cuffs", "#1B2A4A"],
       ["Buttons", "buttons", "#FFFFFF"],
     ] as const;
     const dotEls = trimDefs.map(([label]) => {
@@ -450,13 +832,94 @@ export class VisualEditor {
 
     for (const [label, key, fallback] of trimDefs) {
       this.colorField(trimGrid, label, `colors.${key}`, fallback);
-      if (key === "cuffs") {
-        const cuffField = trimGrid.lastElementChild as HTMLElement;
-        cuffField.append(element("p", "field-help cuff-note", "Saved in JSON & export. This model has no separate cuff material to preview it."));
-      }
     }
 
     this.bindings.push({ sync: (config) => {
+      const bodyHex = String(getValue(config, "colors.body", "#F5F5F0"));
+      const enabled = Boolean(getValue(config, "colors.body_gradient.enabled", false));
+      const rawStops = getValue(config, "colors.body_gradient.stops", null);
+      const legacyEnd = String(getValue(config, "colors.body_gradient.color_end", "") ?? "");
+      const stops = Array.isArray(rawStops) && rawStops.length > 0
+        ? rawStops.slice(0, 4).map((s) => String(s))
+        : [legacyEnd || "#1B2A4A"];
+      const angle = Number(getValue(config, "colors.body_gradient.angle", 0));
+
+      const rawPositions = getValue(config, "colors.body_gradient.positions", null);
+      const totalCount = 1 + stops.length;
+      const fallbackPositions = evenPositions(totalCount);
+      const positions = Array.isArray(rawPositions) && rawPositions.length === totalCount
+        ? rawPositions.map((p, i) => (typeof p === "number" && Number.isFinite(p) ? Math.max(0, Math.min(100, p)) : fallbackPositions[i]))
+        : fallbackPositions;
+
+      gradCheckbox.checked = enabled;
+      gradBody.hidden = !enabled;
+      if (document.activeElement !== angleSlider) angleSlider.value = String(angle);
+      angleOut.value = `${Math.round(angle)}°`;
+      const previewStops = [bodyHex, ...stops]
+        .map((hex, i) => ({ hex, pos: positions[i] }))
+        .sort((a, b) => a.pos - b.pos)
+        .map(({ hex, pos }) => `${hex} ${Math.round(pos)}%`)
+        .join(", ");
+      gradPreview.style.background = `linear-gradient(${180 - angle}deg, ${previewStops})`;
+
+      currentBodyHex = bodyHex;
+      currentStops = stops;
+      if (positions.length !== knobsLayer.children.length) {
+        renderDistribution(positions, bodyHex, stops);
+      } else {
+        currentPositions = positions;
+        const colors = [bodyHex, ...stops];
+        positions.forEach((pct, index) => {
+          const knob = knobsLayer.children[index] as HTMLButtonElement | undefined;
+          if (!knob) return;
+          if (document.activeElement !== knob) {
+            knob.style.left = `${Math.max(0, Math.min(100, pct))}%`;
+            knob.setAttribute("aria-valuenow", String(Math.round(pct)));
+            knob.title = `${index === 0 ? "Body" : `Stop ${index + 1}`}: ${Math.round(pct)}% (drag or use arrow keys)`;
+          }
+          knob.style.backgroundColor = normalizedHex(/^#([\da-f]{3}|[\da-f]{6}|[\da-f]{8})$/i.test(colors[index] || "") ? colors[index] : "#1B2A4A");
+        });
+        updateMultiTrackGradient(bodyHex, stops, positions);
+        updateDistReadout(positions);
+      }
+
+      // Rebuild stop rows only when count changes; otherwise update in place so drags stay smooth
+      if (stops.length !== stopsList.children.length) {
+        renderStops(stops);
+      } else {
+        currentStops = stops;
+        stops.forEach((hex, index) => {
+          const row = stopsList.children[index];
+          const picker = row?.querySelector('input[type="color"]') as HTMLInputElement | null;
+          const hexInput = row?.querySelector('input[type="text"]') as HTMLInputElement | null;
+          const normalized = normalizedHex(/^#([\da-f]{3}|[\da-f]{6}|[\da-f]{8})$/i.test(hex) ? hex : "#1B2A4A");
+          if (picker && document.activeElement !== picker) picker.value = normalized;
+          if (hexInput && document.activeElement !== hexInput && hexInput.value !== hex) hexInput.value = hex;
+        });
+      }
+
+      const rawLayers = getValue(config, "colors.body_gradient.layers", null);
+      const layers: GradientLayer[] = Array.isArray(rawLayers) ? rawLayers.slice(0, 2) as GradientLayer[] : [];
+      if (layers.length !== layersList.children.length) {
+        renderLayers(layers);
+      } else {
+        currentLayers = layers;
+        layers.forEach((layer, idx) => {
+          const box = layersList.children[idx];
+          if (!box) return;
+          const preview = box.querySelector(".layer-preview") as HTMLElement | null;
+          if (preview && Array.isArray(layer.stops) && layer.stops.length >= 2) {
+            preview.style.background = `linear-gradient(${180 - (layer.angle ?? 90)}deg, ${layer.stops[0]}, ${layer.stops[1]})`;
+          }
+          const sliders = box.querySelectorAll<HTMLInputElement>('input[type="range"]');
+          const outputs = box.querySelectorAll<HTMLOutputElement>(".gradient-angle-out");
+          if (sliders[0] && document.activeElement !== sliders[0]) sliders[0].value = String(layer.angle ?? 90);
+          if (outputs[0]) outputs[0].value = `${Math.round(layer.angle ?? 90)}°`;
+          if (sliders[1] && document.activeElement !== sliders[1]) sliders[1].value = String(layer.opacity ?? 0.5);
+          if (outputs[1]) outputs[1].value = `${Math.round((layer.opacity ?? 0.5) * 100)}%`;
+        });
+      }
+
       trimDefs.forEach(([, key, fallback], index) => {
         const val = String(getValue(config, `colors.${key}`, fallback));
         dotEls[index].style.backgroundColor = normalizedHex(/^#([\da-f]{3}|[\da-f]{6}|[\da-f]{8})$/i.test(val) ? val : fallback);

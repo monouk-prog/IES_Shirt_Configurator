@@ -91,6 +91,27 @@ export async function loadPoloModel(
     findMatByPrefix("Material1299032") ??
     (fabricEntries.length > 1 ? fabricEntries[1].mat : undefined);
 
+  const MAX_GRAD_STOPS = 5;
+  const MAX_EXTRA_LAYERS = 2;
+  const gradUniforms = {
+    uGradEnabled: { value: 0 },
+    uGradCount: { value: 2 },
+    uGradColors: {
+      value: Array.from({ length: MAX_GRAD_STOPS }, (_, i) =>
+        new THREE.Color(i === 0 ? "#F5F5F0" : "#1B2A4A"),
+      ),
+    },
+    uGradPositions: { value: [0, 1, 1, 1, 1] },
+    uGradAngle: { value: 0 },
+    uLayerEnabled: { value: [0, 0] },
+    uLayerAngle: { value: [0, 0] },
+    uLayerOpacity: { value: [0.5, 0.5] },
+    uLayerColorA: { value: [new THREE.Color("#0F766E"), new THREE.Color("#B45309")] },
+    uLayerColorB: { value: [new THREE.Color("#1B2A4A"), new THREE.Color("#111827")] },
+    uGradMin: { value: new THREE.Vector3(-0.5, -1.0, -0.5) },
+    uGradMax: { value: new THREE.Vector3(0.5, 1.0, 0.5) },
+  };
+
   if (bodyEntry) {
     bodyMeshes.push(bodyEntry.mesh);
     if (bodyEntry.mat.map) {
@@ -101,10 +122,63 @@ export async function loadPoloModel(
       bodyEntry.mat.map = null;
       bodyEntry.mat.needsUpdate = true;
     }
+
+    // Compute normalized world bounds of the body mesh for UV-independent gradient
+    root.updateMatrixWorld(true);
+    const bodyBox = new THREE.Box3().setFromObject(bodyEntry.mesh);
+    gradUniforms.uGradMin.value.copy(bodyBox.min);
+    gradUniforms.uGradMax.value.copy(bodyBox.max);
+
+    const bodyMat = bodyEntry.mat;
+    bodyMat.customProgramCacheKey = () => "polo-body-gradient-v4";
+    bodyMat.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, gradUniforms);
+      shader.vertexShader =
+        `varying vec3 vGradWorldPos;\n` +
+        shader.vertexShader.replace(
+          "#include <begin_vertex>",
+          `#include <begin_vertex>\nvGradWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
+        );
+      shader.fragmentShader =
+        `uniform float uGradEnabled;\nuniform int uGradCount;\nuniform vec3 uGradColors[${MAX_GRAD_STOPS}];\nuniform float uGradPositions[${MAX_GRAD_STOPS}];\nuniform float uGradAngle;\nuniform float uLayerEnabled[${MAX_EXTRA_LAYERS}];\nuniform float uLayerAngle[${MAX_EXTRA_LAYERS}];\nuniform float uLayerOpacity[${MAX_EXTRA_LAYERS}];\nuniform vec3 uLayerColorA[${MAX_EXTRA_LAYERS}];\nuniform vec3 uLayerColorB[${MAX_EXTRA_LAYERS}];\nuniform vec3 uGradMin;\nuniform vec3 uGradMax;\nvarying vec3 vGradWorldPos;\n` +
+        shader.fragmentShader.replace(
+          "#include <color_fragment>",
+          `#include <color_fragment>
+if (uGradEnabled > 0.5) {
+  vec2 gradSize = max(uGradMax.xy - uGradMin.xy, vec2(0.0001));
+  vec2 gradNorm = (vGradWorldPos.xy - uGradMin.xy) / gradSize;
+  vec2 gradDir = vec2(sin(uGradAngle), -cos(uGradAngle));
+  float gradT = clamp(dot(gradNorm - 0.5, gradDir) + 0.5, 0.0, 1.0);
+  vec3 gradCol = uGradColors[0];
+  if (gradT > uGradPositions[0]) {
+    for (int i = 0; i < ${MAX_GRAD_STOPS - 1}; i++) {
+      if (i < uGradCount - 1) {
+        float p0 = uGradPositions[i];
+        float p1 = uGradPositions[i + 1];
+        if (gradT >= p0) {
+          float span = max(p1 - p0, 0.0001);
+          float localT = clamp((gradT - p0) / span, 0.0, 1.0);
+          gradCol = mix(uGradColors[i], uGradColors[i + 1], localT);
+        }
+      }
+    }
+  }
+  for (int l = 0; l < ${MAX_EXTRA_LAYERS}; l++) {
+    if (uLayerEnabled[l] > 0.5) {
+      vec2 lDir = vec2(sin(uLayerAngle[l]), -cos(uLayerAngle[l]));
+      float lT = clamp(dot(gradNorm - 0.5, lDir) + 0.5, 0.0, 1.0);
+      vec3 lCol = mix(uLayerColorA[l], uLayerColorB[l], lT);
+      gradCol = mix(gradCol, lCol, clamp(uLayerOpacity[l], 0.0, 1.0));
+    }
+  }
+  diffuseColor.rgb = gradCol;
+}`,
+        );
+    };
   }
 
   const applyColors = (colors: ShirtConfig["colors"]): void => {
-    // Hard trim / piping
+    // Hard trim / piping (collar & trim currently share one GLB material)
     const trimMat = findMatByPrefix("hard_FRONT_1193789");
     if (trimMat && colors.collar) {
       trimMat.color.set(colors.collar);
@@ -121,9 +195,60 @@ export async function loadPoloModel(
       patchMat.color.set(colors.placket);
     }
 
-    // Main fabric keeps the original weave map tinted by body color
+    // Main fabric body color & optional procedural multi-stop gradient
     if (bodyEntry && colors.body) {
       bodyEntry.mat.color.set(colors.body);
+      gradUniforms.uGradColors.value[0].set(colors.body);
+      const grad = colors.body_gradient;
+      const extras = Array.isArray(grad?.stops) && grad.stops.length > 0
+        ? grad.stops
+        : grad?.color_end ? [grad.color_end] : [];
+      if (grad?.enabled && extras.length > 0) {
+        const count = Math.min(MAX_GRAD_STOPS, 1 + extras.length);
+        const allHex = [colors.body, ...extras].slice(0, count);
+        const rawPos = Array.isArray(grad.positions) ? grad.positions : [];
+        const pairs = allHex.map((hex, i) => ({
+          hex,
+          pos: typeof rawPos[i] === "number" && Number.isFinite(rawPos[i])
+            ? Math.max(0, Math.min(1, rawPos[i] / 100))
+            : count > 1 ? i / (count - 1) : 0,
+        })).sort((a, b) => a.pos - b.pos);
+
+        gradUniforms.uGradCount.value = count;
+        for (let i = 0; i < count; i++) {
+          try {
+            gradUniforms.uGradColors.value[i].set(pairs[i].hex);
+          } catch {
+            gradUniforms.uGradColors.value[i].set(i === 0 ? "#F5F5F0" : "#1B2A4A");
+          }
+          gradUniforms.uGradPositions.value[i] = pairs[i].pos;
+        }
+        gradUniforms.uGradEnabled.value = 1;
+        gradUniforms.uGradAngle.value = ((grad.angle ?? 0) * Math.PI) / 180;
+        const layers = Array.isArray(grad.layers) ? grad.layers : [];
+        for (let l = 0; l < MAX_EXTRA_LAYERS; l++) {
+          const layer = layers[l];
+          if (layer && Array.isArray(layer.stops) && layer.stops.length >= 2) {
+            gradUniforms.uLayerEnabled.value[l] = 1;
+            gradUniforms.uLayerAngle.value[l] = ((layer.angle ?? 90) * Math.PI) / 180;
+            gradUniforms.uLayerOpacity.value[l] = Math.max(0, Math.min(1, layer.opacity ?? 0.5));
+            try {
+              gradUniforms.uLayerColorA.value[l].set(layer.stops[0]);
+              gradUniforms.uLayerColorB.value[l].set(layer.stops[1]);
+            } catch {
+              gradUniforms.uLayerColorA.value[l].set("#0F766E");
+              gradUniforms.uLayerColorB.value[l].set("#1B2A4A");
+            }
+          } else {
+            gradUniforms.uLayerEnabled.value[l] = 0;
+          }
+        }
+      } else {
+        gradUniforms.uGradEnabled.value = 0;
+        for (let l = 0; l < MAX_EXTRA_LAYERS; l++) {
+          gradUniforms.uLayerEnabled.value[l] = 0;
+        }
+      }
     }
   };
 
