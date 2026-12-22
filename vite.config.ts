@@ -9,5 +9,13 @@ export default defineConfig({
   build: {
     outDir: "dist",
     assetsInlineLimit: 4096,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          three: ["three"],
+          jszip: ["jszip"],
+        },
+      },
+    },
   },
 });

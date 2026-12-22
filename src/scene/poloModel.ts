@@ -14,20 +14,20 @@ interface FabricPreset {
 
 const FABRIC_PRESETS: Record<FabricType, FabricPreset> = {
   cotton: {
-    normalUrl: "./textures/cotton/normal.jpg",
-    roughnessUrl: "./textures/cotton/roughness.jpg",
+    normalUrl: "./textures/cotton/normal.webp",
+    roughnessUrl: "./textures/cotton/roughness.webp",
     roughness: 0.92,
     normalScale: 0.85,
   },
   polyester: {
-    normalUrl: "./textures/polyester/normal.jpg",
-    roughnessUrl: "./textures/polyester/roughness.jpg",
+    normalUrl: "./textures/polyester/normal.webp",
+    roughnessUrl: "./textures/polyester/roughness.webp",
     roughness: 0.68,
     normalScale: 0.7,
   },
   denim: {
-    normalUrl: "./textures/denim/normal.jpg",
-    roughnessUrl: "./textures/denim/roughness.jpg",
+    normalUrl: "./textures/denim/normal.webp",
+    roughnessUrl: "./textures/denim/roughness.webp",
     roughness: 0.96,
     normalScale: 1.15,
   },
