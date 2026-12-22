@@ -59,6 +59,29 @@ function validateStructure(document: Record<string, unknown>, issues: Validation
     }
   }
 
+  const patternLines = valueAt("patterns.lines");
+  if (patternLines !== undefined) {
+    if (!Array.isArray(patternLines)) {
+      issues.push({ level: "error", path: "patterns.lines", message: "Expected an array of line style objects." });
+    } else {
+      patternLines.forEach((line, i) => {
+        if (!line || typeof line !== "object" || Array.isArray(line)) {
+          issues.push({ level: "error", path: `patterns.lines[${i}]`, message: "Expected a line style object." });
+          return;
+        }
+        const target = (line as Record<string, unknown>).target;
+        if (!["body", "collar", "left_trim", "right_trim", "trim"].includes(String(target))) {
+          issues.push({ level: "error", path: `patterns.lines[${i}].target`, message: "Target must be 'body', 'collar', 'left_trim', or 'right_trim'." });
+        }
+        check(`patterns.lines.${i}.color`, "string");
+        check(`patterns.lines.${i}.thickness`, "number");
+        check(`patterns.lines.${i}.height`, "number");
+        check(`patterns.lines.${i}.rotation`, "number");
+        check(`patterns.lines.${i}.pitch`, "number");
+      });
+    }
+  }
+
   for (const zone of ["front_left_chest", "back", "left_sleeve", "right_sleeve"]) {
     const path = `placements.${zone}`;
     check(path, "mapping", true);

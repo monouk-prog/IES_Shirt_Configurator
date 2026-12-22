@@ -128,6 +128,17 @@ export interface ZonePlacement {
   major?: string;
 }
 
+export type LineTarget = "body" | "collar" | "left_trim" | "right_trim";
+
+export interface LineStyle {
+  target: LineTarget;
+  color: string;
+  thickness: number; // % of target height (0.5..15)
+  height: number;    // % along target height (0..100)
+  rotation: number;  // degrees (-90..90) roll / side-to-side tilt
+  pitch?: number;    // degrees (-90..90) front-to-back tilt
+}
+
 export interface ShirtConfig {
   meta: {
     class_name: string;
@@ -145,6 +156,7 @@ export interface ShirtConfig {
   patterns?: {
     collar_stripes?: StripePattern;
     cuff_stripes?: StripePattern;
+    lines?: LineStyle[];
   };
   placements: {
     front_left_chest?: ZonePlacement;
@@ -197,6 +209,7 @@ export const DEFAULT_CONFIG: ShirtConfig = {
       colors: ["#FFFFFF"],
       width: 6,
     },
+    lines: [],
   },
   placements: {
     front_left_chest: {

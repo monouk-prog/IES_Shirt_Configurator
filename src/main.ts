@@ -203,6 +203,7 @@ function applyJson(fromVisualEditor = false): void {
 
   currentConfig = config;
   poloModel?.applyColors(config.colors);
+  poloModel?.applyLines(config.patterns?.lines);
 
   // Only rebuild expensive 3D DecalGeometry when placements or assets actually change.
   const placementsKey = JSON.stringify(config.placements ?? {});
@@ -407,9 +408,9 @@ function wireUI(): void {
   const bgMount = document.getElementById("bg-color-mount") as HTMLElement;
   const bgOutput = document.getElementById("bg-color-value") as HTMLOutputElement;
   const intensityInput = document.getElementById("light-intensity") as HTMLInputElement;
-  const intensityOutput = document.getElementById("light-intensity-value") as HTMLOutputElement;
+  const intensityNum = document.getElementById("light-intensity-value") as HTMLInputElement;
   const angleInput = document.getElementById("light-angle") as HTMLInputElement;
-  const angleOutput = document.getElementById("light-angle-value") as HTMLOutputElement;
+  const angleNum = document.getElementById("light-angle-value") as HTMLInputElement;
   const lightingBadge = document.getElementById("lighting-badge") as HTMLElement;
   const resetLightingBtn = document.getElementById("btn-reset-lighting") as HTMLButtonElement;
 
@@ -482,14 +483,28 @@ function wireUI(): void {
   const syncLighting = (): void => {
     const intensity = intensityInput.valueAsNumber;
     const angle = angleInput.valueAsNumber;
-    intensityOutput.value = `${Math.round(intensity * 100)}%`;
-    angleOutput.value = `${Math.round(angle)}°`;
+    if (document.activeElement !== intensityNum) intensityNum.value = String(Number((intensity * 100).toFixed(1)));
+    if (document.activeElement !== angleNum) angleNum.value = String(Number(angle.toFixed(1)));
     studio.setLightIntensity(intensity);
     studio.setLightAngle(angle);
     syncSceneBadge();
   };
   intensityInput.addEventListener("input", syncLighting);
   angleInput.addEventListener("input", syncLighting);
+  intensityNum.addEventListener("input", () => {
+    if (intensityNum.value === "" || !Number.isFinite(intensityNum.valueAsNumber)) return;
+    const ratio = intensityNum.valueAsNumber / 100;
+    intensityInput.value = String(Math.max(0.2, Math.min(2, ratio)));
+    studio.setLightIntensity(ratio);
+    syncSceneBadge();
+  });
+  angleNum.addEventListener("input", () => {
+    if (angleNum.value === "" || !Number.isFinite(angleNum.valueAsNumber)) return;
+    const deg = angleNum.valueAsNumber;
+    angleInput.value = String(Math.max(-180, Math.min(180, deg)));
+    studio.setLightAngle(deg);
+    syncSceneBadge();
+  });
   resetLightingBtn.addEventListener("click", () => {
     intensityInput.value = "1";
     angleInput.value = "0";
@@ -634,6 +649,7 @@ async function init(): Promise<void> {
       loadingText.textContent = `Loading polo shirt model… ${pct}%`;
     });
     poloModel.applyColors(currentConfig.colors);
+    poloModel.applyLines(currentConfig.patterns?.lines);
     studio.scene.add(poloModel.root);
 
     decalManager = new ShirtDecalManager(

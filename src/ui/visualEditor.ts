@@ -1,6 +1,8 @@
 import type {
   GradientLayer,
   ImageBlock,
+  LineStyle,
+  LineTarget,
   LoadedAsset,
   ShirtConfig,
   TextAlign,
@@ -19,6 +21,7 @@ type FieldValue =
   | string[]
   | number[]
   | GradientLayer[]
+  | LineStyle[]
   | ZoneBlock[]
   | { x: number; y: number }
   | null;
@@ -190,6 +193,46 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", 
   return node;
 }
 
+function makeSliderNumberBox(
+  slider: HTMLInputElement,
+  initial: number,
+  unit: string,
+  label: string,
+  onCommit: (val: number) => void,
+  displayScale = 1,
+): { wrap: HTMLElement; input: HTMLInputElement; setDisplay: (rawVal: number) => void } {
+  const wrap = element("span", "slider-num-wrap");
+  const input = element("input", "slider-num-input");
+  input.type = "number";
+  input.step = "any";
+  input.setAttribute("aria-label", `${label} value`);
+  const formatVal = (rawVal: number): string => {
+    const scaled = rawVal * displayScale;
+    return Number.isInteger(scaled) ? String(scaled) : String(Number(scaled.toFixed(2)));
+  };
+  input.value = formatVal(initial);
+  const unitSpan = element("span", "slider-num-unit", unit);
+  wrap.append(input, unitSpan);
+
+  input.addEventListener("input", () => {
+    if (input.value === "" || !Number.isFinite(input.valueAsNumber)) return;
+    const rawVal = input.valueAsNumber / displayScale;
+    if (document.activeElement !== slider) slider.value = String(rawVal);
+    onCommit(rawVal);
+  });
+
+  return {
+    wrap,
+    input,
+    setDisplay: (rawVal: number) => {
+      if (document.activeElement !== input) {
+        const text = formatVal(rawVal);
+        if (input.value !== text) input.value = text;
+      }
+    },
+  };
+}
+
 function normalizedHex(value: string): string {
   if (/^#[\da-f]{3}$/i.test(value)) {
     return "#" + [...value.slice(1)].map((digit) => digit + digit).join("");
@@ -245,6 +288,7 @@ export class VisualEditor {
     document.getElementById("design-form")!.addEventListener("submit", (event) => event.preventDefault());
     this.buildDesignDetails();
     this.buildColors();
+    this.buildLineStyling();
     this.buildPlacements();
   }
 
@@ -782,17 +826,19 @@ export class VisualEditor {
       ]);
     });
 
-    const angleRow = element("label", "gradient-angle-row");
-    angleRow.htmlFor = "field-colors-body_gradient-angle";
-    const angleLabel = element("span", "field-label", "Orientation");
+    const angleRow = element("div", "gradient-angle-row");
+    const angleLabel = element("label", "field-label", "Orientation");
+    angleLabel.htmlFor = "field-colors-body_gradient-angle";
     const angleSlider = element("input");
     angleSlider.type = "range";
-    angleSlider.id = angleRow.htmlFor;
+    angleSlider.id = angleLabel.htmlFor;
     angleSlider.min = "-180";
     angleSlider.max = "180";
     angleSlider.step = "1";
-    const angleOut = element("output", "gradient-angle-out");
-    angleRow.append(angleLabel, angleSlider, angleOut);
+    const angleNum = makeSliderNumberBox(angleSlider, 0, "°", "Gradient orientation", (v) => {
+      this.write("colors.body_gradient.angle", v);
+    });
+    angleRow.append(angleLabel, angleSlider, angleNum.wrap);
     gradBody.append(angleRow);
 
     const presetRow = element("div", "gradient-presets");
@@ -873,37 +919,43 @@ export class VisualEditor {
         });
         box.append(colorPair);
 
-        const lAngleRow = element("label", "gradient-angle-row");
+        const lAngleRow = element("div", "gradient-angle-row");
         const lAngleSlider = element("input");
         lAngleSlider.type = "range";
         lAngleSlider.min = "-180";
         lAngleSlider.max = "180";
         lAngleSlider.step = "1";
         lAngleSlider.value = String(layer.angle);
-        const lAngleOut = element("output", "gradient-angle-out", `${Math.round(layer.angle)}°`);
-        lAngleSlider.addEventListener("input", () => {
-          const val = lAngleSlider.valueAsNumber;
-          lAngleOut.value = `${val}°`;
+        const lAngleNum = makeSliderNumberBox(lAngleSlider, layer.angle, "°", `Layer ${idx + 2} orientation`, (val) => {
           const next = currentLayers.map((item, i) => (i === idx ? { ...item, angle: val } : item));
           this.write("colors.body_gradient.layers", next);
         });
-        lAngleRow.append(element("span", "field-label", "Orientation"), lAngleSlider, lAngleOut);
+        lAngleSlider.addEventListener("input", () => {
+          const val = lAngleSlider.valueAsNumber;
+          lAngleNum.setDisplay(val);
+          const next = currentLayers.map((item, i) => (i === idx ? { ...item, angle: val } : item));
+          this.write("colors.body_gradient.layers", next);
+        });
+        lAngleRow.append(element("span", "field-label", "Orientation"), lAngleSlider, lAngleNum.wrap);
 
-        const lOpacityRow = element("label", "gradient-angle-row");
+        const lOpacityRow = element("div", "gradient-angle-row");
         const lOpacitySlider = element("input");
         lOpacitySlider.type = "range";
         lOpacitySlider.min = "0.1";
         lOpacitySlider.max = "1";
         lOpacitySlider.step = "0.05";
         lOpacitySlider.value = String(layer.opacity ?? 0.5);
-        const lOpacityOut = element("output", "gradient-angle-out", `${Math.round((layer.opacity ?? 0.5) * 100)}%`);
+        const lOpacityNum = makeSliderNumberBox(lOpacitySlider, layer.opacity ?? 0.5, "%", `Layer ${idx + 2} blend`, (val) => {
+          const next = currentLayers.map((item, i) => (i === idx ? { ...item, opacity: val } : item));
+          this.write("colors.body_gradient.layers", next);
+        }, 100);
         lOpacitySlider.addEventListener("input", () => {
           const val = lOpacitySlider.valueAsNumber;
-          lOpacityOut.value = `${Math.round(val * 100)}%`;
+          lOpacityNum.setDisplay(val);
           const next = currentLayers.map((item, i) => (i === idx ? { ...item, opacity: val } : item));
           this.write("colors.body_gradient.layers", next);
         });
-        lOpacityRow.append(element("span", "field-label", "Blend"), lOpacitySlider, lOpacityOut);
+        lOpacityRow.append(element("span", "field-label", "Blend"), lOpacitySlider, lOpacityNum.wrap);
 
         box.append(lAngleRow, lOpacityRow);
         layersList.append(box);
@@ -929,7 +981,7 @@ export class VisualEditor {
       ]);
     });
     angleSlider.addEventListener("input", () => {
-      angleOut.value = `${angleSlider.value}°`;
+      angleNum.setDisplay(angleSlider.valueAsNumber);
       this.write("colors.body_gradient.angle", angleSlider.valueAsNumber);
     });
 
@@ -980,7 +1032,7 @@ export class VisualEditor {
       gradCheckbox.checked = enabled;
       gradBody.hidden = !enabled;
       if (document.activeElement !== angleSlider) angleSlider.value = String(angle);
-      angleOut.value = `${Math.round(angle)}°`;
+      angleNum.setDisplay(angle);
       const previewStops = [bodyHex, ...stops]
         .map((hex, i) => ({ hex, pos: positions[i] }))
         .sort((a, b) => a.pos - b.pos)
@@ -1036,11 +1088,11 @@ export class VisualEditor {
             preview.style.background = `linear-gradient(${180 - (layer.angle ?? 90)}deg, ${layer.stops[0]}, ${layer.stops[1]})`;
           }
           const sliders = box.querySelectorAll<HTMLInputElement>('input[type="range"]');
-          const outputs = box.querySelectorAll<HTMLOutputElement>(".gradient-angle-out");
+          const nums = box.querySelectorAll<HTMLInputElement>(".slider-num-input");
           if (sliders[0] && document.activeElement !== sliders[0]) sliders[0].value = String(layer.angle ?? 90);
-          if (outputs[0]) outputs[0].value = `${Math.round(layer.angle ?? 90)}°`;
+          if (nums[0] && document.activeElement !== nums[0]) nums[0].value = String(Number((layer.angle ?? 90).toFixed(2)));
           if (sliders[1] && document.activeElement !== sliders[1]) sliders[1].value = String(layer.opacity ?? 0.5);
-          if (outputs[1]) outputs[1].value = `${Math.round((layer.opacity ?? 0.5) * 100)}%`;
+          if (nums[1] && document.activeElement !== nums[1]) nums[1].value = String(Number(((layer.opacity ?? 0.5) * 100).toFixed(2)));
         });
       }
 
@@ -1049,6 +1101,264 @@ export class VisualEditor {
         dotEls[index].style.backgroundColor = normalizedHex(/^#([\da-f]{3}|[\da-f]{6}|[\da-f]{8})$/i.test(val) ? val : fallback);
       });
     } });
+  }
+
+  private buildLineStyling(): void {
+    const { content, meta } = this.section("Line styling", false);
+    const targets: ReadonlyArray<{ key: LineTarget; label: string; defaults: Required<Omit<LineStyle, "target" | "color">> }> = [
+      { key: "body", label: "Body", defaults: { thickness: 3, height: 50, rotation: 0, pitch: 0 } },
+      { key: "collar", label: "Collar", defaults: { thickness: 4, height: 82, rotation: 0, pitch: -22 } },
+      { key: "left_trim", label: "Left Trim", defaults: { thickness: 0.5, height: 23, rotation: -52, pitch: -1 } },
+      { key: "right_trim", label: "Right Trim", defaults: { thickness: 0.5, height: 21, rotation: 49, pitch: -1 } },
+    ];
+
+    let activeTarget: LineTarget = "body";
+    const switcher = element("div", "line-target-switcher");
+    switcher.setAttribute("role", "group");
+    switcher.setAttribute("aria-label", "Choose line target");
+    const targetBtns = new Map<LineTarget, HTMLButtonElement>();
+    const targetCounts = new Map<LineTarget, HTMLElement>();
+
+    const sharedNote = element(
+      "p",
+      "field-help line-section-help",
+      "Being implemented — Collar lines need a dedicated collar UV/mesh in Blender to wrap cleanly.",
+    );
+    sharedNote.hidden = true;
+
+    const list = element("div", "blocks-list");
+    const empty = element("p", "blocks-empty", "No lines on this area yet.");
+    const addBtn = element("button", "block-add-btn", "+ Add body line");
+    addBtn.type = "button";
+
+    let currentLines: LineStyle[] = [];
+    let renderedSig = "";
+    const linePopovers = new Map<number, ColorPopoverHandle>();
+
+    const writeLines = (next: LineStyle[]): void => {
+      currentLines = next;
+      this.write("patterns.lines", next);
+    };
+
+    const syncTargetUI = (): void => {
+      for (const t of targets) {
+        const btn = targetBtns.get(t.key)!;
+        const active = t.key === activeTarget;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-pressed", String(active));
+        const count = currentLines.filter((l) => l.target === t.key).length;
+        const badge = targetCounts.get(t.key)!;
+        badge.textContent = count > 0 ? String(count) : "";
+        badge.hidden = count === 0;
+      }
+      const spec = targets.find((t) => t.key === activeTarget)!;
+      addBtn.textContent = `+ Add ${spec.label.toLowerCase()} line`;
+      if (activeTarget === "collar") {
+        sharedNote.textContent = "Coming soon — Collar lines need a dedicated collar UV/mesh in Blender to wrap cleanly.";
+        sharedNote.hidden = false;
+        addBtn.disabled = true;
+        addBtn.textContent = "Collar lines — Coming soon";
+      } else if (activeTarget === "left_trim" || activeTarget === "right_trim") {
+        sharedNote.textContent = "Rotates around this sleeve only and clips where it meets the torso/body.";
+        sharedNote.hidden = false;
+        addBtn.disabled = currentLines.filter((l) => l.target === activeTarget).length >= 6;
+      } else {
+        sharedNote.hidden = true;
+        addBtn.disabled = currentLines.filter((l) => l.target === activeTarget).length >= 6;
+      }
+    };
+
+    for (const t of targets) {
+      const btn = element("button", "zone-btn line-zone-btn");
+      btn.type = "button";
+      btn.append(element("span", "zone-btn-label", t.label));
+      const countBadge = element("span", "line-count-badge");
+      countBadge.hidden = true;
+      btn.append(countBadge);
+      btn.addEventListener("click", () => {
+        activeTarget = t.key;
+        renderedSig = "";
+        syncTargetUI();
+        renderLines(currentLines);
+      });
+      targetBtns.set(t.key, btn);
+      targetCounts.set(t.key, countBadge);
+      switcher.append(btn);
+    }
+
+    content.append(switcher, sharedNote, list, empty, addBtn);
+
+    const renderLines = (lines: LineStyle[]): void => {
+      const matching = lines
+        .map((line, globalIdx) => ({ line, globalIdx }))
+        .filter(({ line }) => line.target === activeTarget);
+
+      renderedSig = `${activeTarget}:${matching.map((m) => m.globalIdx).join(",")}`;
+      linePopovers.clear();
+      list.replaceChildren();
+      empty.hidden = matching.length > 0;
+      const spec = targets.find((t) => t.key === activeTarget)!;
+      if (activeTarget === "collar") {
+        addBtn.disabled = true;
+        addBtn.textContent = "Collar lines — Coming soon";
+      } else {
+        addBtn.disabled = matching.length >= 6;
+        if (matching.length >= 6) addBtn.textContent = `Max 6 ${spec.label.toLowerCase()} lines reached`;
+        else addBtn.textContent = `+ Add ${spec.label.toLowerCase()} line`;
+      }
+
+      matching.forEach(({ line, globalIdx }, localIdx) => {
+        const card = element("details", "block-card");
+        card.open = true;
+        card.dataset.globalIndex = String(globalIdx);
+
+        const header = element("summary", "block-card-header");
+        const title = element("span", "block-card-title", `${spec.label} line ${localIdx + 1}`);
+        const actions = element("div", "block-card-actions");
+        actions.addEventListener("click", (e) => e.stopPropagation());
+        const removeBtn = element("button", "block-icon-btn is-remove", "×");
+        removeBtn.type = "button";
+        removeBtn.title = "Remove line";
+        removeBtn.addEventListener("click", () => {
+          writeLines(currentLines.filter((_, i) => i !== globalIdx));
+        });
+        actions.append(removeBtn);
+        header.append(title, actions);
+        card.append(header);
+
+        const body = element("div", "block-card-body");
+
+        // Color popover + hex
+        const colorRow = element("div", "gradient-stop-row line-color-row");
+        colorRow.append(element("span", "gradient-stop-label", "Color"));
+        const commitColor = (hex: string): void => {
+          const next = currentLines.map((item, i) => (i === globalIdx ? { ...item, color: hex } : item));
+          writeLines(next);
+        };
+        const popover = createColorPopover({
+          initialColor: line.color || "#1B2A4A",
+          label: `${spec.label} line ${localIdx + 1} color`,
+          triggerClass: "compact-color-trigger",
+          onChange: (hex) => commitColor(hex),
+        });
+        linePopovers.set(globalIdx, popover);
+        const hexIn = element("input", "design-input hex-input");
+        hexIn.type = "text";
+        hexIn.value = line.color || "#1B2A4A";
+        hexIn.pattern = "#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})";
+        hexIn.spellcheck = false;
+        hexIn.setAttribute("aria-label", `${spec.label} line ${localIdx + 1} hex code`);
+        hexIn.addEventListener("input", () => {
+          if (hexIn.value && hexIn.validity.valid) {
+            const upper = hexIn.value.toUpperCase();
+            popover.setValue(upper);
+            commitColor(upper);
+          }
+        });
+        colorRow.append(popover.element, hexIn);
+        body.append(colorRow);
+
+        const addLineSlider = (
+          labelText: string,
+          min: number,
+          max: number,
+          step: number,
+          val: number,
+          unit: string,
+          onVal: (v: number) => void,
+        ): void => {
+          const row = element("div", "gradient-angle-row");
+          const slider = element("input");
+          slider.type = "range";
+          slider.min = String(min);
+          slider.max = String(max);
+          slider.step = String(step);
+          slider.value = String(val);
+          const num = makeSliderNumberBox(slider, val, unit, `${spec.label} line ${localIdx + 1} ${labelText}`, onVal);
+          slider.addEventListener("input", () => {
+            const v = slider.valueAsNumber;
+            num.setDisplay(v);
+            onVal(v);
+          });
+          row.append(element("span", "field-label", labelText), slider, num.wrap);
+          body.append(row);
+        };
+
+        addLineSlider("Thickness", 0.5, 15, 0.5, line.thickness ?? spec.defaults.thickness, "%", (v) => {
+          writeLines(currentLines.map((item, i) => (i === globalIdx ? { ...item, thickness: v } : item)));
+        });
+        addLineSlider("Height", 0, 100, 1, line.height ?? spec.defaults.height, "%", (v) => {
+          writeLines(currentLines.map((item, i) => (i === globalIdx ? { ...item, height: v } : item)));
+        });
+        addLineSlider("Rotation", -90, 90, 1, line.rotation ?? spec.defaults.rotation, "°", (v) => {
+          writeLines(currentLines.map((item, i) => (i === globalIdx ? { ...item, rotation: v } : item)));
+        });
+        addLineSlider("Pitch", -90, 90, 1, line.pitch ?? spec.defaults.pitch, "°", (v) => {
+          writeLines(currentLines.map((item, i) => (i === globalIdx ? { ...item, pitch: v } : item)));
+        });
+
+        card.append(body);
+        list.append(card);
+      });
+    };
+
+    addBtn.addEventListener("click", () => {
+      const spec = targets.find((t) => t.key === activeTarget)!;
+      const existingCount = currentLines.filter((l) => l.target === activeTarget).length;
+      if (existingCount >= 6) return;
+      const heightOffset = existingCount === 0 ? 0 : (existingCount % 2 === 1 ? -1 : 1) * Math.ceil(existingCount / 2) * 10;
+      const next: LineStyle = {
+        target: activeTarget,
+        color: activeTarget === "body" ? "#1B2A4A" : "#FFFFFF",
+        thickness: spec.defaults.thickness,
+        height: Math.max(5, Math.min(95, spec.defaults.height + heightOffset)),
+        rotation: spec.defaults.rotation,
+        pitch: spec.defaults.pitch,
+      };
+      writeLines([...currentLines, next]);
+    });
+
+    syncTargetUI();
+
+    this.bindings.push({
+      sync: (config) => {
+        const raw = getValue(config, "patterns.lines", null);
+        const lines: LineStyle[] = Array.isArray(raw) ? raw as LineStyle[] : [];
+        currentLines = lines;
+        meta.textContent = lines.length > 0 ? `${lines.length} line${lines.length > 1 ? "s" : ""}` : "None";
+        meta.classList.toggle("is-adjusted", lines.length > 0);
+        syncTargetUI();
+
+        const matching = lines
+          .map((line, globalIdx) => ({ line, globalIdx }))
+          .filter(({ line }) => line.target === activeTarget);
+        const nextSig = `${activeTarget}:${matching.map((m) => m.globalIdx).join(",")}`;
+        if (nextSig !== renderedSig) {
+          renderLines(lines);
+        } else {
+          matching.forEach(({ line, globalIdx }, localIdx) => {
+            const card = list.children[localIdx] as HTMLElement | undefined;
+            if (!card) return;
+            linePopovers.get(globalIdx)?.setValue(line.color || "#1B2A4A");
+            const hexIn = card.querySelector<HTMLInputElement>('input[type="text"]');
+            if (hexIn && document.activeElement !== hexIn && hexIn.value !== line.color) {
+              hexIn.value = line.color || "#1B2A4A";
+            }
+            const sliders = card.querySelectorAll<HTMLInputElement>('input[type="range"]');
+            const nums = card.querySelectorAll<HTMLInputElement>(".slider-num-input");
+            const fmt = (n: number) => (Number.isInteger(n) ? String(n) : String(Number(n.toFixed(2))));
+            if (sliders[0] && document.activeElement !== sliders[0]) sliders[0].value = String(line.thickness ?? 3);
+            if (nums[0] && document.activeElement !== nums[0]) nums[0].value = fmt(line.thickness ?? 3);
+            if (sliders[1] && document.activeElement !== sliders[1]) sliders[1].value = String(line.height ?? 50);
+            if (nums[1] && document.activeElement !== nums[1]) nums[1].value = fmt(line.height ?? 50);
+            if (sliders[2] && document.activeElement !== sliders[2]) sliders[2].value = String(line.rotation ?? 0);
+            if (nums[2] && document.activeElement !== nums[2]) nums[2].value = fmt(line.rotation ?? 0);
+            if (sliders[3] && document.activeElement !== sliders[3]) sliders[3].value = String(line.pitch ?? 0);
+            if (nums[3] && document.activeElement !== nums[3]) nums[3].value = fmt(line.pitch ?? 0);
+          });
+        }
+      },
+    });
   }
 
   private buildPlacements(): void {
@@ -1160,17 +1470,13 @@ export class VisualEditor {
     const emptyHint = element("p", "blocks-empty", "This area is empty. Use the buttons below to add content.");
     panel.append(emptyHint);
 
-    // Three shared add bars for every area
+    // Two shared add bars for Artwork & lettering (Line styling has its own dedicated section)
     const addBars = element("div", "block-add-bars");
     const addTextBtn = element("button", "block-add-btn", "+ Add text box");
     addTextBtn.type = "button";
     const addImageBtn = element("button", "block-add-btn", "+ Add image");
     addImageBtn.type = "button";
-    const addLineBtn = element("button", "block-add-btn is-coming-soon");
-    addLineBtn.type = "button";
-    addLineBtn.append(element("span", "", "+ Add line styling"), element("span", "status-chip-pending", "Coming soon"));
-    addLineBtn.disabled = true;
-    addBars.append(addTextBtn, addImageBtn, addLineBtn);
+    addBars.append(addTextBtn, addImageBtn);
     panel.append(addBars);
 
     let currentBlocks: ZoneBlock[] = [];
@@ -1629,7 +1935,7 @@ export class VisualEditor {
     oyIn.addEventListener("input", updateOffset);
     offsetGrid.append(oxIn, oyIn);
 
-    const rotRow = element("label", "gradient-angle-row text-rot-row");
+    const rotRow = element("div", "gradient-angle-row text-rot-row");
     const rotSlider = element("input");
     rotSlider.type = "range";
     rotSlider.min = "-180";
@@ -1637,14 +1943,17 @@ export class VisualEditor {
     rotSlider.step = "1";
     rotSlider.value = String(draft.rotation ?? 0);
     rotSlider.setAttribute("aria-label", "Text rotation");
-    const rotOut = element("output", "gradient-angle-out", `${Math.round(draft.rotation ?? 0)}°`);
-    rotSlider.addEventListener("input", () => {
-      const deg = rotSlider.valueAsNumber;
-      rotOut.value = `${deg}°`;
+    const rotNum = makeSliderNumberBox(rotSlider, draft.rotation ?? 0, "°", "Text rotation", (deg) => {
       draft = { ...draft, rotation: deg };
       markDirty();
     });
-    rotRow.append(element("span", "field-label", "Rotation"), rotSlider, rotOut);
+    rotSlider.addEventListener("input", () => {
+      const deg = rotSlider.valueAsNumber;
+      rotNum.setDisplay(deg);
+      draft = { ...draft, rotation: deg };
+      markDirty();
+    });
+    rotRow.append(element("span", "field-label", "Rotation"), rotSlider, rotNum.wrap);
 
     offsetDetails.append(offsetGrid, rotRow);
 
@@ -1671,7 +1980,7 @@ export class VisualEditor {
       oxIn.value = String(draft.offset?.x ?? 0);
       oyIn.value = String(draft.offset?.y ?? 0);
       rotSlider.value = String(draft.rotation ?? 0);
-      rotOut.value = `${Math.round(draft.rotation ?? 0)}°`;
+      rotNum.setDisplay(draft.rotation ?? 0);
       dirty = false;
       syncDraftUI();
     });

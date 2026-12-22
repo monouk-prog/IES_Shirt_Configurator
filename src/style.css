@@ -546,7 +546,7 @@ body,
 
 .lighting-row {
   display: grid;
-  grid-template-columns: 56px minmax(0, 1fr) 44px;
+  grid-template-columns: 56px minmax(0, 1fr) 58px;
   align-items: center;
   gap: 8px;
   font-size: 11px;
@@ -1201,7 +1201,7 @@ textarea:focus-visible {
 
 .gradient-angle-row {
   display: grid;
-  grid-template-columns: 74px minmax(0, 1fr) 40px;
+  grid-template-columns: 74px minmax(0, 1fr) 62px;
   align-items: center;
   gap: 8px;
   margin-top: 4px;
@@ -1217,6 +1217,51 @@ textarea:focus-visible {
   color: var(--muted);
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+.slider-num-wrap {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  background: var(--input-bg);
+  gap: 1px;
+}
+
+.slider-num-wrap:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.slider-num-input {
+  width: 100%;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  padding: 0;
+  outline: none;
+  -moz-appearance: textfield;
+}
+
+.slider-num-input::-webkit-outer-spin-button,
+.slider-num-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.slider-num-unit {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--muted);
+  flex-shrink: 0;
+  user-select: none;
 }
 
 .gradient-presets {
@@ -1705,7 +1750,7 @@ input[type="range"]:active::-moz-range-thumb {
   top: calc(100% + 6px);
   right: 0;
   z-index: 50;
-  width: 204px;
+  width: 224px;
   padding: 10px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
@@ -1764,7 +1809,7 @@ input[type="range"]:active::-moz-range-thumb {
 
 .rich-hsl-row {
   display: grid;
-  grid-template-columns: 14px minmax(0, 1fr) 32px;
+  grid-template-columns: 14px minmax(0, 1fr) 54px;
   align-items: center;
   gap: 6px;
   font-family: var(--font-mono);
@@ -1779,6 +1824,80 @@ input[type="range"]:active::-moz-range-thumb {
 
 .text-rot-row {
   margin-top: 8px;
+}
+
+/* Line styling section */
+.line-target-switcher {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.line-zone-btn {
+  padding: 8px 10px;
+}
+
+.line-count-badge {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--muted);
+  border: 1px solid var(--border);
+}
+
+.zone-btn.active .line-count-badge {
+  background: rgba(255, 255, 255, 0.16);
+  color: var(--on-primary);
+  border-color: transparent;
+}
+
+.line-section-help {
+  margin-top: 0;
+  margin-bottom: 10px;
+}
+
+.line-target-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.line-target-row .field-label {
+  margin-bottom: 0;
+}
+
+.line-target-btn {
+  padding: 5px 10px;
+  border: none;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.line-target-btn:last-child {
+  border-right: none;
+}
+
+.line-target-btn:hover {
+  background: var(--surface-hover);
+}
+
+.line-target-btn.active {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.line-color-row {
+  grid-template-columns: 44px 36px minmax(0, 1fr);
 }
 
 .rich-size-input {

@@ -1,7 +1,9 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import type { ShirtConfig } from "../config/schema";
+import type { LineStyle, ShirtConfig } from "../config/schema";
 import type { ShirtTextureCompositor } from "../texture/compositor";
+
+const MAX_WRAP_LINES = 6;
 
 export interface PoloModelHandle {
   root: THREE.Group;
@@ -10,6 +12,7 @@ export interface PoloModelHandle {
   originalFabricImage: CanvasImageSource | null;
   meshSummary: string[];
   applyColors(colors: ShirtConfig["colors"]): void;
+  applyLines(lines: LineStyle[] | undefined): void;
   bindCompositorTexture(compositor: ShirtTextureCompositor): void;
   dispose(): void;
 }
@@ -91,6 +94,64 @@ export async function loadPoloModel(
     findMatByPrefix("Material1299032") ??
     (fabricEntries.length > 1 ? fabricEntries[1].mat : undefined);
 
+  const makeLineUniforms = () => ({
+    uLineCount: { value: 0 },
+    uLineColor: { value: Array.from({ length: MAX_WRAP_LINES }, () => new THREE.Color("#1B2A4A")) },
+    uLineHeight: { value: new Array(MAX_WRAP_LINES).fill(0.5) },
+    uLineThickness: { value: new Array(MAX_WRAP_LINES).fill(0.03) },
+    uLineAngle: { value: new Array(MAX_WRAP_LINES).fill(0) },
+    uLinePitch: { value: new Array(MAX_WRAP_LINES).fill(0) },
+    uLineSide: { value: new Array(MAX_WRAP_LINES).fill(0) }, // 0 = full, 1 = +X left, -1 = -X right
+    uLineMin: { value: new THREE.Vector3(-0.5, -1.0, -0.5) },
+    uLineMax: { value: new THREE.Vector3(0.5, 1.0, 0.5) },
+  });
+
+  const bodyLineUniforms = makeLineUniforms();
+  const trimLineUniforms = makeLineUniforms();
+
+  const GLSL_WRAP_LINES_DECL = `
+uniform int uLineCount;
+uniform vec3 uLineColor[${MAX_WRAP_LINES}];
+uniform float uLineHeight[${MAX_WRAP_LINES}];
+uniform float uLineThickness[${MAX_WRAP_LINES}];
+uniform float uLineAngle[${MAX_WRAP_LINES}];
+uniform float uLinePitch[${MAX_WRAP_LINES}];
+uniform float uLineSide[${MAX_WRAP_LINES}];
+uniform vec3 uLineMin;
+uniform vec3 uLineMax;
+`;
+
+  const GLSL_WRAP_LINES_BODY = `
+if (uLineCount > 0) {
+  vec3 lineSize = max(uLineMax - uLineMin, vec3(0.0001));
+  vec3 lineNorm = (vGradWorldPos - uLineMin) / lineSize;
+  vec3 p3 = lineNorm - 0.5;
+  for (int k = 0; k < ${MAX_WRAP_LINES}; k++) {
+    if (k < uLineCount) {
+      float side = uLineSide[k];
+      // Clip left/right trim strictly to the outer sleeve area so it never overlaps the torso/body.
+      bool inSide = (side == 0.0) || (side > 0.0 && p3.x > 0.22) || (side < 0.0 && p3.x < -0.22);
+      if (inSide) {
+        vec3 localP = p3;
+        if (side > 0.0) localP -= vec3(0.36, 0.02, 0.0);
+        else if (side < 0.0) localP -= vec3(-0.36, 0.02, 0.0);
+
+        float angZ = uLineAngle[k];
+        float angX = uLinePitch[k];
+        float cx = cos(angX);
+        vec3 nDir = normalize(vec3(sin(angZ) * cx, cos(angZ) * cx, sin(angX)));
+        float proj = dot(localP, nDir) + 0.5;
+        float dist = abs(proj - uLineHeight[k]);
+        float halfW = max(uLineThickness[k] * 0.5, 0.001);
+        float aa = max(fwidth(proj), 0.0015);
+        float mask = 1.0 - smoothstep(halfW - aa, halfW + aa, dist);
+        diffuseColor.rgb = mix(diffuseColor.rgb, uLineColor[k], mask);
+      }
+    }
+  }
+}
+`;
+
   const MAX_GRAD_STOPS = 5;
   const MAX_EXTRA_LAYERS = 2;
   const gradUniforms = {
@@ -123,16 +184,18 @@ export async function loadPoloModel(
       bodyEntry.mat.needsUpdate = true;
     }
 
-    // Compute normalized world bounds of the body mesh for UV-independent gradient
+    // Compute normalized world bounds of the body mesh for UV-independent gradient & wrap lines
     root.updateMatrixWorld(true);
     const bodyBox = new THREE.Box3().setFromObject(bodyEntry.mesh);
     gradUniforms.uGradMin.value.copy(bodyBox.min);
     gradUniforms.uGradMax.value.copy(bodyBox.max);
+    bodyLineUniforms.uLineMin.value.copy(bodyBox.min);
+    bodyLineUniforms.uLineMax.value.copy(bodyBox.max);
 
     const bodyMat = bodyEntry.mat;
-    bodyMat.customProgramCacheKey = () => "polo-body-gradient-v4";
+    bodyMat.customProgramCacheKey = () => "polo-body-gradient-lines-v7";
     bodyMat.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, gradUniforms);
+      Object.assign(shader.uniforms, gradUniforms, bodyLineUniforms);
       shader.vertexShader =
         `varying vec3 vGradWorldPos;\n` +
         shader.vertexShader.replace(
@@ -141,6 +204,7 @@ export async function loadPoloModel(
         );
       shader.fragmentShader =
         `uniform float uGradEnabled;\nuniform int uGradCount;\nuniform vec3 uGradColors[${MAX_GRAD_STOPS}];\nuniform float uGradPositions[${MAX_GRAD_STOPS}];\nuniform float uGradAngle;\nuniform float uLayerEnabled[${MAX_EXTRA_LAYERS}];\nuniform float uLayerAngle[${MAX_EXTRA_LAYERS}];\nuniform float uLayerOpacity[${MAX_EXTRA_LAYERS}];\nuniform vec3 uLayerColorA[${MAX_EXTRA_LAYERS}];\nuniform vec3 uLayerColorB[${MAX_EXTRA_LAYERS}];\nuniform vec3 uGradMin;\nuniform vec3 uGradMax;\nvarying vec3 vGradWorldPos;\n` +
+        GLSL_WRAP_LINES_DECL +
         shader.fragmentShader.replace(
           "#include <color_fragment>",
           `#include <color_fragment>
@@ -172,7 +236,37 @@ if (uGradEnabled > 0.5) {
     }
   }
   diffuseColor.rgb = gradCol;
-}`,
+}
+` +
+          GLSL_WRAP_LINES_BODY,
+        );
+    };
+  }
+
+  // Attach independent wrap-line shader to collar/trim material (hard_FRONT_1193789*)
+  const trimEntry = meshEntries.find((e) => e.name.startsWith("hard_FRONT_1193789"));
+  if (trimEntry) {
+    root.updateMatrixWorld(true);
+    const trimBox = new THREE.Box3().setFromObject(trimEntry.mesh);
+    trimLineUniforms.uLineMin.value.copy(trimBox.min);
+    trimLineUniforms.uLineMax.value.copy(trimBox.max);
+
+    const trimMat = trimEntry.mat;
+    trimMat.customProgramCacheKey = () => "polo-trim-lines-v3";
+    trimMat.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, trimLineUniforms);
+      shader.vertexShader =
+        `varying vec3 vGradWorldPos;\n` +
+        shader.vertexShader.replace(
+          "#include <begin_vertex>",
+          `#include <begin_vertex>\nvGradWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
+        );
+      shader.fragmentShader =
+        `varying vec3 vGradWorldPos;\n` +
+        GLSL_WRAP_LINES_DECL +
+        shader.fragmentShader.replace(
+          "#include <color_fragment>",
+          `#include <color_fragment>\n` + GLSL_WRAP_LINES_BODY,
         );
     };
   }
@@ -252,6 +346,29 @@ if (uGradEnabled > 0.5) {
     }
   };
 
+  const applyLines = (lines: LineStyle[] | undefined): void => {
+    const list = Array.isArray(lines) ? lines : [];
+    const applyToUniforms = (uniforms: ReturnType<typeof makeLineUniforms>, targets: string[]): void => {
+      const filtered = list.filter((l) => l && targets.includes(l.target)).slice(0, MAX_WRAP_LINES);
+      uniforms.uLineCount.value = filtered.length;
+      filtered.forEach((line, i) => {
+        try {
+          uniforms.uLineColor.value[i].set(line.color || "#FFFFFF");
+        } catch {
+          uniforms.uLineColor.value[i].set("#FFFFFF");
+        }
+        uniforms.uLineHeight.value[i] = Math.max(0, Math.min(1, (line.height ?? 50) / 100));
+        uniforms.uLineThickness.value[i] = Math.max(0.005, Math.min(0.25, (line.thickness ?? 3) / 100));
+        uniforms.uLineAngle.value[i] = ((line.rotation ?? 0) * Math.PI) / 180;
+        uniforms.uLinePitch.value[i] = ((line.pitch ?? 0) * Math.PI) / 180;
+        uniforms.uLineSide.value[i] = line.target === "left_trim" ? 1 : line.target === "right_trim" ? -1 : 0;
+      });
+    };
+    applyToUniforms(bodyLineUniforms, ["body"]);
+    // Collar & left/right trim share hard_FRONT_1193789* in the GLB; left/right trim are split by X side.
+    applyToUniforms(trimLineUniforms, ["collar", "left_trim", "right_trim", "trim"]);
+  };
+
   const bindCompositorTexture = (compositor: ShirtTextureCompositor): void => {
     if (!bodyEntry) return;
     compositor.setBaseImage(originalFabricImage);
@@ -285,6 +402,7 @@ if (uGradEnabled > 0.5) {
     originalFabricImage,
     meshSummary,
     applyColors,
+    applyLines,
     bindCompositorTexture,
     dispose,
   };

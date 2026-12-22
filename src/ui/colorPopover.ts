@@ -113,7 +113,9 @@ export function createColorPopover(options: ColorPopoverOptions): ColorPopoverHa
   hexIn.setAttribute("aria-label", `${options.label || "Color"} hex code`);
   hexRow.append(popoverPreview, hexIn);
 
-  const hslSliders: Array<{ slider: HTMLInputElement; out: HTMLOutputElement }> = [];
+  const hslSliders: Array<{ slider: HTMLInputElement; numInput: HTMLInputElement; unit: string }> = [];
+
+  const formatNum = (v: number): string => (Number.isInteger(v) ? String(v) : String(Number(v.toFixed(1))));
 
   const syncVisuals = (hex: string, fromHsl = false): void => {
     const upper = normalizedHex(HEX_RE.test(hex) ? hex : activeColor).toUpperCase();
@@ -123,9 +125,9 @@ export function createColorPopover(options: ColorPopoverOptions): ColorPopoverHa
     if (document.activeElement !== hexIn) hexIn.value = upper;
     if (!fromHsl) {
       hsl = hexToHsl(upper);
-      hslSliders.forEach(({ slider, out }, i) => {
-        if (document.activeElement !== slider) slider.value = String(Math.round(hsl[i]));
-        out.value = `${Math.round(hsl[i])}${i === 0 ? "°" : "%"}`;
+      hslSliders.forEach(({ slider, numInput }, i) => {
+        if (document.activeElement !== slider) slider.value = String(hsl[i]);
+        if (document.activeElement !== numInput) numInput.value = formatNum(hsl[i]);
       });
     }
   };
@@ -151,22 +153,37 @@ export function createColorPopover(options: ColorPopoverOptions): ColorPopoverHa
 
   const hslWrap = el("div", "rich-popover-hsl");
   ["H", "S", "L"].forEach((ch, idx) => {
-    const row = el("label", "rich-hsl-row");
+    const unit = idx === 0 ? "°" : "%";
+    const row = el("div", "rich-hsl-row");
     const slider = el("input", idx === 0 ? "color-hue" : "");
     slider.type = "range";
     slider.min = "0";
     slider.max = idx === 0 ? "360" : "100";
     slider.step = "1";
     slider.value = String(Math.round(hsl[idx]));
-    const out = el("output", "", `${Math.round(hsl[idx])}${idx === 0 ? "°" : "%"}`);
+    const numWrap = el("span", "slider-num-wrap");
+    const numInput = el("input", "slider-num-input");
+    numInput.type = "number";
+    numInput.step = "any";
+    numInput.value = formatNum(hsl[idx]);
+    numInput.setAttribute("aria-label", `${options.label || "Color"} ${ch} value`);
+    numWrap.append(numInput, el("span", "slider-num-unit", unit));
+
     slider.addEventListener("input", () => {
       hsl[idx] = slider.valueAsNumber;
-      out.value = `${Math.round(hsl[idx])}${idx === 0 ? "°" : "%"}`;
+      if (document.activeElement !== numInput) numInput.value = formatNum(hsl[idx]);
       commit(hslToHex(hsl[0], hsl[1], hsl[2]), true);
     });
-    row.append(el("span", "", ch), slider, out);
+    numInput.addEventListener("input", () => {
+      if (numInput.value === "" || !Number.isFinite(numInput.valueAsNumber)) return;
+      const maxVal = idx === 0 ? 360 : 100;
+      hsl[idx] = Math.max(0, Math.min(maxVal, numInput.valueAsNumber));
+      if (document.activeElement !== slider) slider.value = String(hsl[idx]);
+      commit(hslToHex(hsl[0], hsl[1], hsl[2]), true);
+    });
+    row.append(el("span", "", ch), slider, numWrap);
     hslWrap.append(row);
-    hslSliders.push({ slider, out });
+    hslSliders.push({ slider, numInput, unit });
   });
 
   popover.append(swatchGrid, hexRow, hslWrap);
