@@ -189,8 +189,30 @@ export function createColorPopover(options: ColorPopoverOptions): ColorPopoverHa
   popover.append(swatchGrid, hexRow, hslWrap);
   wrap.append(trigger, popover);
 
+  const positionPopover = (): void => {
+    const rect = trigger.getBoundingClientRect();
+    const popW = 224;
+    const popH = popover.offsetHeight || 220;
+    const margin = 8;
+
+    // Prefer opening rightward for triggers on the left half of their container/viewport,
+    // leftward for triggers near the right edge, clamped strictly inside the screen.
+    let left = rect.right - popW;
+    if (left < margin) left = rect.left;
+    left = Math.max(margin, Math.min(window.innerWidth - popW - margin, left));
+
+    let top = rect.bottom + 6;
+    if (top + popH > window.innerHeight - margin) {
+      top = Math.max(margin, rect.top - popH - 6);
+    }
+
+    popover.style.left = `${Math.round(left)}px`;
+    popover.style.top = `${Math.round(top)}px`;
+  };
+
   const close = (): void => {
     popover.hidden = true;
+    if (popover.parentElement === document.body) wrap.append(popover);
     trigger.setAttribute("aria-expanded", "false");
     if (activeCloseFn === close) activeCloseFn = null;
   };
@@ -199,9 +221,16 @@ export function createColorPopover(options: ColorPopoverOptions): ColorPopoverHa
     event.stopPropagation();
     const shouldOpen = popover.hidden;
     if (activeCloseFn && activeCloseFn !== close) activeCloseFn();
-    popover.hidden = !shouldOpen;
-    trigger.setAttribute("aria-expanded", String(shouldOpen));
-    activeCloseFn = shouldOpen ? close : null;
+    if (shouldOpen) {
+      // Portal to body while open so scroll containers (.design-panel) and the 3D viewport never clip it.
+      document.body.append(popover);
+      popover.hidden = false;
+      positionPopover();
+      trigger.setAttribute("aria-expanded", "true");
+      activeCloseFn = close;
+    } else {
+      close();
+    }
   });
 
   popover.addEventListener("click", (event) => event.stopPropagation());
