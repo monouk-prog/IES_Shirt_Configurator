@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { DecalGeometry } from "three/addons/geometries/DecalGeometry.js";
-import type { LoadedAsset, ShirtConfig } from "../config/schema";
+import type { ImageBlock, LoadedAsset, ShirtConfig, TextBlock, ZoneBlock, ZonePlacement } from "../config/schema";
 import { resolveAsset } from "../config/validator";
 
 export type DecalZoneKey = "front_left_chest" | "back" | "left_sleeve" | "right_sleeve";
@@ -141,9 +141,198 @@ export class ShirtDecalManager {
     this.clearDecals();
     const p = config.placements ?? {};
 
+    const zones: DecalZoneKey[] = ["front_left_chest", "back", "left_sleeve", "right_sleeve"];
+    for (const key of zones) {
+      const zone = p[key];
+      if (!zone) continue;
+      if (Array.isArray(zone.blocks)) {
+        this.buildBlockZoneDecal(key, zone, assets);
+      } else {
+        this.buildLegacyZoneDecal(key, zone, assets);
+      }
+    }
+    this.debugHelpers.visible = this.showDebug;
+  }
+
+  private buildBlockZoneDecal(
+    key: DecalZoneKey,
+    zone: ZonePlacement,
+    assets: Map<string, LoadedAsset>,
+  ): void {
+    const spec = ZONE_SPECS[key];
+    const canvas = this.createCanvas(spec);
+    const ctx = canvas.getContext("2d")!;
+    const blocks = (zone.blocks ?? []).filter((b): b is ZoneBlock => b && b.type !== "line");
+    const fontScale = key === "back" ? 2.5 : key === "front_left_chest" ? 1.8 : 2.2;
+    const gapPx = (zone.gap ?? 20) * (key === "back" ? 2.2 : 1.6);
+
+    interface StyledSegment {
+      text: string;
+      font: string;
+      color: string;
+      sizePx: number;
+      width: number;
+    }
+
+    const measureTextBlock = (block: TextBlock): { lines: StyledSegment[][]; lineHeights: number[]; totalH: number } => {
+      const baseFont = block.font || "Inter, sans-serif";
+      const baseColor = block.color || "#1B2A4A";
+      const baseSize = block.size ?? 48;
+      const lines: StyledSegment[][] = [[]];
+      for (const span of block.spans ?? []) {
+        const font = span.font || baseFont;
+        const color = span.color || baseColor;
+        const sizePx = Math.max(8, Math.round((span.size ?? baseSize) * fontScale));
+        const weight = span.bold ? "700" : "400";
+        const style = span.italic ? "italic" : "normal";
+        const fontStr = `${style} ${weight} ${sizePx}px ${font}`;
+        ctx.font = fontStr;
+        const parts = String(span.text ?? "").split("\n");
+        parts.forEach((part, idx) => {
+          if (idx > 0) lines.push([]);
+          if (part.length > 0) {
+            lines[lines.length - 1].push({
+              text: part,
+              font: fontStr,
+              color,
+              sizePx,
+              width: ctx.measureText(part).width,
+            });
+          }
+        });
+      }
+      const lineHeights = lines.map((line) => {
+        const maxS = line.reduce((m, s) => Math.max(m, s.sizePx), Math.round(baseSize * fontScale));
+        return maxS * 1.2;
+      });
+      const totalH = lineHeights.reduce((a, b) => a + b, 0);
+      return { lines, lineHeights, totalH };
+    };
+
+    const drawTextBlock = (block: TextBlock, measured: ReturnType<typeof measureTextBlock>, topY: number, maxW: number): void => {
+      const ox = (block.offset?.x ?? 0) * (key === "back" ? 2 : 1.5);
+      const oy = -(block.offset?.y ?? 0) * (key === "back" ? 2 : 1.5);
+      const align = block.align ?? "center";
+      ctx.textBaseline = "middle";
+      ctx.textAlign = "left";
+      let y = topY + oy;
+      measured.lines.forEach((line, lineIdx) => {
+        const lineH = measured.lineHeights[lineIdx];
+        const lineW = line.reduce((sum, s) => sum + s.width, 0);
+        const startLeft = (canvas.width - maxW) / 2;
+        let x = startLeft + ox;
+        if (align === "center") x = canvas.width / 2 - lineW / 2 + ox;
+        else if (align === "right") x = startLeft + maxW - lineW + ox;
+
+        if (align === "justify" && lineIdx < measured.lines.length - 1 && lineW < maxW * 0.96) {
+          const fullText = line.map((s) => s.text).join("");
+          const spaces = (fullText.match(/\s+/g) ?? []).length;
+          const extraPerSpace = spaces > 0 ? (maxW - lineW) / spaces : 0;
+          x = startLeft + ox;
+          for (const seg of line) {
+            ctx.font = seg.font;
+            ctx.fillStyle = seg.color;
+            const tokens = seg.text.split(/(\s+)/);
+            for (const tok of tokens) {
+              if (!tok) continue;
+              ctx.fillText(tok, x, y + lineH / 2);
+              x += ctx.measureText(tok).width + (/^\s+$/.test(tok) ? extraPerSpace : 0);
+            }
+          }
+        } else {
+          for (const seg of line) {
+            ctx.font = seg.font;
+            ctx.fillStyle = seg.color;
+            ctx.fillText(seg.text, x, y + lineH / 2);
+            x += seg.width;
+          }
+        }
+        y += lineH;
+      });
+    };
+
+    // Measure every block to compute a centered top-down stack
+    const measuredBlocks: Array<{
+      block: ZoneBlock;
+      height: number;
+      text?: ReturnType<typeof measureTextBlock>;
+      asset?: LoadedAsset;
+    }> = [];
+    const usableW = canvas.width * 0.88;
+    const defaultImgBoxH = blocks.length === 1 ? canvas.height * 0.84 : canvas.height * 0.42;
+
+    for (const block of blocks) {
+      if (block.type === "text") {
+        const text = measureTextBlock(block);
+        const hasText = text.lines.some((line) => line.length > 0);
+        if (hasText) measuredBlocks.push({ block, height: text.totalH, text });
+      } else if (block.type === "image" && block.asset) {
+        const asset = resolveAsset(assets, block.asset);
+        if (asset) {
+          const s = block.scale ?? 1;
+          measuredBlocks.push({ block, height: defaultImgBoxH * Math.min(s, 1.4), asset });
+        }
+      }
+    }
+
+    const totalStackH =
+      measuredBlocks.reduce((sum, item) => sum + item.height, 0) +
+      Math.max(0, measuredBlocks.length - 1) * gapPx;
+
+    let cursorY = (canvas.height - totalStackH) / 2;
+    for (const item of measuredBlocks) {
+      if (item.block.type === "text" && item.text) {
+        const textBlock = item.block as TextBlock;
+        const rotDeg = textBlock.rotation ?? 0;
+        if (rotDeg !== 0) {
+          const ox = (textBlock.offset?.x ?? 0) * (key === "back" ? 2 : 1.5);
+          const oy = -(textBlock.offset?.y ?? 0) * (key === "back" ? 2 : 1.5);
+          const cx = canvas.width / 2 + ox;
+          const cy = cursorY + item.height / 2 + oy;
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.rotate((rotDeg * Math.PI) / 180);
+          ctx.translate(-cx, -cy);
+          drawTextBlock(textBlock, item.text, cursorY, usableW);
+          ctx.restore();
+        } else {
+          drawTextBlock(textBlock, item.text, cursorY, usableW);
+        }
+      } else if (item.block.type === "image" && item.asset) {
+        const imgBlock = item.block as ImageBlock;
+        const cx = canvas.width / 2 + (imgBlock.offset?.x ?? 0) * (key === "back" ? 2 : 1.5);
+        const cy = cursorY + item.height / 2 - (imgBlock.offset?.y ?? 0) * (key === "back" ? 2 : 1.5);
+        const scale = imgBlock.scale ?? 1;
+        const rot = ((imgBlock.rotation ?? 0) * Math.PI) / 180;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(rot);
+        drawImageContain(ctx, item.asset.image, 0, 0, usableW * scale, item.height);
+        ctx.restore();
+      }
+      cursorY += item.height + gapPx;
+    }
+
+    if (measuredBlocks.length > 0 || this.showDebug) {
+      this.projectDecal(
+        key,
+        canvas,
+        (zone.offset?.x ?? 0) * 0.001,
+        (zone.offset?.y ?? 0) * 0.001,
+        zone.scale ?? 1.0,
+        zone.rotation ?? 0,
+      );
+    }
+  }
+
+  private buildLegacyZoneDecal(
+    key: DecalZoneKey,
+    zone: ZonePlacement,
+    assets: Map<string, LoadedAsset>,
+  ): void {
     // 1. Front Left Chest
-    if (p.front_left_chest) {
-      const c = p.front_left_chest;
+    if (key === "front_left_chest") {
+      const c = zone;
       const canvas = this.createCanvas(ZONE_SPECS.front_left_chest);
       const ctx = canvas.getContext("2d")!;
       let hasContent = false;
@@ -185,11 +374,12 @@ export class ShirtDecalManager {
           c.rotation ?? 0,
         );
       }
+      return;
     }
 
     // 2. Back
-    if (p.back) {
-      const b = p.back;
+    if (key === "back") {
+      const b = zone;
       const canvas = this.createCanvas(ZONE_SPECS.back);
       const ctx = canvas.getContext("2d")!;
       let hasContent = false;
@@ -247,12 +437,11 @@ export class ShirtDecalManager {
           b.rotation ?? 0,
         );
       }
+      return;
     }
 
     // 3. Left & Right Sleeves
-    this.buildSleeveDecal("left_sleeve", p.left_sleeve, assets);
-    this.buildSleeveDecal("right_sleeve", p.right_sleeve, assets);
-    this.debugHelpers.visible = this.showDebug;
+    this.buildSleeveDecal(key, zone, assets);
   }
 
   private buildSleeveDecal(

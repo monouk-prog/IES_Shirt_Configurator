@@ -18,76 +18,98 @@
   "patterns": {
     "collar_stripes": {
       "enabled": false,
-      "colors": [
-        "#FFFFFF"
-      ],
+      "colors": ["#FFFFFF"],
       "width": 6
     },
     "cuff_stripes": {
       "enabled": false,
-      "colors": [
-        "#FFFFFF"
-      ],
+      "colors": ["#FFFFFF"],
       "width": 6
     }
   },
   "placements": {
     "front_left_chest": {
-      "type": "image",
-      "asset": "assets/Institute_of_Technology_of_Cambodia_logo.png",
-      "offset": {
-        "x": 0,
-        "y": 0
-      },
+      "gap": 24,
+      "blocks": [
+        {
+          "type": "image",
+          "asset": "assets/Institute_of_Technology_of_Cambodia_logo.png",
+          "offset": { "x": 0, "y": 0 },
+          "scale": 1,
+          "rotation": 0
+        }
+      ],
+      "offset": { "x": 0, "y": 0 },
       "scale": 1,
       "rotation": 0
     },
     "back": {
-      "department_text": {
-        "text": "International Programme",
-        "font": "Montserrat, sans-serif",
-        "color": "#1B2A4A",
-        "size": 67,
-        "offset": {
-          "x": 0,
-          "y": 0
+      "gap": 28,
+      "blocks": [
+        {
+          "type": "text",
+          "align": "center",
+          "font": "Montserrat, sans-serif",
+          "color": "#1B2A4A",
+          "size": 67,
+          "spans": [
+            { "text": "International Programme", "bold": true }
+          ],
+          "offset": { "x": 0, "y": 0 }
+        },
+        {
+          "type": "text",
+          "align": "center",
+          "font": "Inter, sans-serif",
+          "color": "#334155",
+          "size": 26,
+          "spans": [
+            { "text": "Computer Science • Business • Engineering" }
+          ],
+          "offset": { "x": 0, "y": 0 }
         }
-      },
-      "program_text": {
-        "text": "Computer Science • Business • Engineering",
-        "font": "Inter, sans-serif",
-        "color": "#334155",
-        "size": 26,
-        "offset": {
-          "x": 0,
-          "y": 0
-        }
-      },
-      "asset": null
+      ],
+      "offset": { "x": 0, "y": 0 },
+      "scale": 1,
+      "rotation": 0
     },
     "left_sleeve": {
-      "generation": "Gen 1",
-      "major": "CS",
-      "font": "Montserrat, sans-serif",
-      "color": "#1B2A4A",
-      "asset": null,
-      "offset": {
-        "x": 0,
-        "y": 0
-      },
+      "gap": 16,
+      "blocks": [
+        {
+          "type": "text",
+          "align": "center",
+          "font": "Montserrat, sans-serif",
+          "color": "#1B2A4A",
+          "size": 52,
+          "spans": [
+            { "text": "Gen 1\n", "size": 48, "bold": true },
+            { "text": "CS", "size": 66, "bold": true }
+          ],
+          "offset": { "x": 0, "y": 0 }
+        }
+      ],
+      "offset": { "x": 0, "y": 0 },
       "scale": 1,
       "rotation": 0
     },
     "right_sleeve": {
-      "generation": "Gen 1",
-      "major": "CS",
-      "font": "Montserrat, sans-serif",
-      "color": "#1B2A4A",
-      "asset": null,
-      "offset": {
-        "x": 0,
-        "y": 0
-      },
+      "gap": 16,
+      "blocks": [
+        {
+          "type": "text",
+          "align": "center",
+          "font": "Montserrat, sans-serif",
+          "color": "#1B2A4A",
+          "size": 52,
+          "spans": [
+            { "text": "Gen 1\n", "size": 48, "bold": true },
+            { "text": "CS", "size": 66, "bold": true }
+          ],
+          "offset": { "x": 0, "y": 0 }
+        }
+      ],
+      "offset": { "x": 0, "y": 0 },
       "scale": 1,
       "rotation": 0
     }
