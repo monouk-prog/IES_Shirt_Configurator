@@ -106,11 +106,11 @@ Because the current `public/models/polo_shirt.glb` still has `cotton_jersey_anis
 - [x] Remove **Cuffs** color selection completely from the UI, JSON schema/template, and PNG export swatches/footer. Emit a **warning** if an uploaded older `shirt.json` still contains `colors.cuffs`.
 
 ### Artwork & Lettering
-- [ ] Replace the per-zone hardcoded input forms with a unified **block-based editor** shared by all 4 areas:
+- [x] Replace the per-zone hardcoded input forms with a unified **block-based editor** shared by all 4 areas:
   - Keep the current default ITC logo, back text, and sleeve labels preloaded as blocks on initial load; newly added or cleared areas start empty.
   - Provide three add bars in every area: **Add text box**, **Add image**, and **Add line styling**.
   - Default to **top-down stacking** based on added order with configurable gap/padding and drag/arrow reordering, plus optional per-block X/Y offset for freeform nudges.
-- [ ] **Rich text box block:** Replace single-line text inputs with a multi-line rich text editor supporting alignment (left, center, right, justify) and per-selection formatting (**color**, **font size**, **bold**, **italic**). Store content as structured JSON spans/runs (plus block alignment) so 2D canvas decal rendering stays clean and deterministic.
-- [ ] **Image block:** Keep existing image controls (asset picker, scale, rotation, X/Y offset).
+- [x] **Rich text box block:** Replace single-line text inputs with a multi-line rich text editor supporting alignment (left, center, right, justify) and per-selection formatting (**color**, **font size**, **bold**, **italic**). Store content as structured JSON spans/runs (plus block alignment) so 2D canvas decal rendering stays clean and deterministic.
+- [x] **Image block:** Keep existing image controls (asset picker, scale, rotation, X/Y offset).
 - [ ] **Line styling — Collar UV:** Being implemented. Duplicate/add a dedicated collar UV map (and adjust vertex/UV weights) in Blender so collar lines wrap cleanly around the collar curve instead of using a flat 3D plane cut.
 - [x] **Line styling — Body, Left Trim & Right Trim:** Dedicated `Line styling` section with independent color, thickness, height, rotation (roll), and pitch sliders; Left/Right Trim wrap around each sleeve and clip where they meet the body.
