@@ -50,13 +50,13 @@ const ZONE_SPECS: Record<DecalZoneKey, ZoneRaySpec> = {
   back: {
     originFn: (_box, size, center, ox, oy) =>
       new THREE.Vector3(
-        center.x - ox,
-        center.y + size.y * 0.12 + 0.18 + oy,
+        center.x - 0.004 - ox,
+        center.y + size.y * 0.12 + 0.427 + oy,
         center.z - size.z * 2.5,
       ),
     dir: new THREE.Vector3(0, 0, 1),
-    baseWidth: 0.78,
-    baseHeight: 0.56,
+    baseWidth: 0.897,
+    baseHeight: 0.644,
     depth: 0.32,
     baseRotationDeg: 0,
     canvasW: 2048,
@@ -269,7 +269,8 @@ export class ShirtDecalManager {
     };
 
     // Fixed base box per image block (independent of block count), strictly scaled by user's Scale.
-    const fixedImgBase = Math.min(innerW, innerH) * 0.72;
+    // Calibrated so previous logo scale 0.76 renders at scale 1.0 (0.72 * 0.76 = 0.5472).
+    const fixedImgBase = Math.min(innerW, innerH) * 0.5472;
     const measuredBlocks: Array<{
       block: ZoneBlock;
       width: number;

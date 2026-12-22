@@ -203,6 +203,7 @@ function applyJson(fromVisualEditor = false): void {
 
   currentConfig = config;
   poloModel?.applyColors(config.colors);
+  poloModel?.applyFabric(config.fabric);
   poloModel?.applyLines(config.patterns?.lines);
 
   // Only rebuild expensive 3D DecalGeometry when placements or assets actually change.
@@ -649,6 +650,7 @@ async function init(): Promise<void> {
       loadingText.textContent = `Loading polo shirt model… ${pct}%`;
     });
     poloModel.applyColors(currentConfig.colors);
+    poloModel.applyFabric(currentConfig.fabric);
     poloModel.applyLines(currentConfig.patterns?.lines);
     studio.scene.add(poloModel.root);
 

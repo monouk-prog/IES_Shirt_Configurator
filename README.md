@@ -120,10 +120,10 @@ Because the current `public/models/polo_shirt.glb` still has `cotton_jersey_anis
 ## Remaining tasks & guides
 
 ### Checklist
-- [ ] **Replace the default template** (`public/template/shirt.json` and default loaded assets/blocks) with the final competition starter template.
+- [ ] **Replace the default template** (`public/template/shirt.json` and default loaded assets/blocks) with the final competition starter template. *(Updated to calibrated `Genie 1 / AIECS` default.)*
 - [ ] **Split Collar & Trim materials** in Blender (`public/models/polo_shirt.glb`), then enable independent coloring via the **Separate collar & trim** toggle in `src/ui/visualEditor.ts` and `src/scene/poloModel.ts`.
 - [ ] **Add a dedicated Collar UV map** (with adjusted vertex/UV weights) in Blender so **Collar** lines wrap cleanly around the collar curve.
-- [ ] **Swap the `Base Color` texture** in Blender (remove `cotton_jersey_anisotropy_rotation_4k`) and remove the temporary `bodyEntry.mat.map` clear in `src/scene/poloModel.ts`.
+- [x] **Swap the `Base Color` texture** in Blender (removed `cotton_jersey_anisotropy_rotation_4k`) and removed the temporary `bodyEntry.mat.map` clear in `src/scene/poloModel.ts`. Added live **Fabric** selector (`Cotton` / `Polyester` / `Denim`) with 1K web normal & roughness maps in `public/textures/`.
 - [ ] **Update Playwright E2E tests** (`tests/visual-editor.spec.ts`) for Developer mode, portaled color popovers, unified `blocks`, empty `Design details`, `Line styling`, and body gradients.
 - [ ] **Optional UI polish:**
   - Auto-open **Design details** or jump to the field when clicking a `meta.*` warning in `Checks`.

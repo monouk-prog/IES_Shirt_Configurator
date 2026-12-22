@@ -4,11 +4,14 @@
     "design_name": "",
     "authors": []
   },
+  "fabric": "cotton",
   "colors": {
     "body": "#F5F5F0",
     "body_gradient": {
       "enabled": false,
-      "stops": ["#1B2A4A"],
+      "stops": [
+        "#1B2A4A"
+      ],
       "angle": 0
     },
     "collar": "#1B2A4A",
@@ -18,12 +21,16 @@
   "patterns": {
     "collar_stripes": {
       "enabled": false,
-      "colors": ["#FFFFFF"],
+      "colors": [
+        "#FFFFFF"
+      ],
       "width": 6
     },
     "cuff_stripes": {
       "enabled": false,
-      "colors": ["#FFFFFF"],
+      "colors": [
+        "#FFFFFF"
+      ],
       "width": 6
     }
   },
@@ -34,17 +41,23 @@
         {
           "type": "image",
           "asset": "assets/Institute_of_Technology_of_Cambodia_logo.png",
-          "offset": { "x": 0, "y": 0 },
+          "offset": {
+            "x": 0,
+            "y": 0
+          },
           "scale": 1,
           "rotation": 0
         }
       ],
-      "offset": { "x": 0, "y": 0 },
+      "offset": {
+        "x": 0,
+        "y": 0
+      },
       "scale": 1,
       "rotation": 0
     },
     "back": {
-      "gap": 28,
+      "gap": 2,
       "blocks": [
         {
           "type": "text",
@@ -53,9 +66,18 @@
           "color": "#1B2A4A",
           "size": 67,
           "spans": [
-            { "text": "International Programme", "bold": true }
+            {
+              "text": "International Programme",
+              "bold": true,
+              "size": 53,
+              "italic": false,
+              "color": "#CA8A04"
+            }
           ],
-          "offset": { "x": 0, "y": 0 }
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
         },
         {
           "type": "text",
@@ -64,12 +86,20 @@
           "color": "#334155",
           "size": 26,
           "spans": [
-            { "text": "Computer Science • Business • Engineering" }
+            {
+              "text": "Computer Science •  AI Engineering and Cyber Security"
+            }
           ],
-          "offset": { "x": 0, "y": 0 }
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
         }
       ],
-      "offset": { "x": 0, "y": 0 },
+      "offset": {
+        "x": 0,
+        "y": 0
+      },
       "scale": 1,
       "rotation": 0
     },
@@ -81,15 +111,34 @@
           "align": "center",
           "font": "Montserrat, sans-serif",
           "color": "#1B2A4A",
-          "size": 52,
+          "size": 102,
           "spans": [
-            { "text": "Gen 1\n", "size": 48, "bold": true },
-            { "text": "CS", "size": 66, "bold": true }
+            {
+              "size": 110,
+              "bold": true,
+              "font": "\"Courier New\", monospace",
+              "italic": true,
+              "text": "Genie 1\n",
+              "color": "#CA8A04"
+            },
+            {
+              "size": 75,
+              "bold": false,
+              "font": "\"Courier New\", monospace",
+              "italic": false,
+              "text": "AIECS"
+            }
           ],
-          "offset": { "x": 0, "y": 0 }
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
         }
       ],
-      "offset": { "x": 0, "y": 0 },
+      "offset": {
+        "x": 0,
+        "y": 0
+      },
       "scale": 1,
       "rotation": 0
     },
@@ -101,15 +150,34 @@
           "align": "center",
           "font": "Montserrat, sans-serif",
           "color": "#1B2A4A",
-          "size": 52,
+          "size": 102,
           "spans": [
-            { "text": "Gen 1\n", "size": 48, "bold": true },
-            { "text": "CS", "size": 66, "bold": true }
+            {
+              "size": 110,
+              "bold": true,
+              "font": "\"Courier New\", monospace",
+              "italic": true,
+              "text": "Genie 1\n",
+              "color": "#CA8A04"
+            },
+            {
+              "size": 75,
+              "bold": false,
+              "font": "\"Courier New\", monospace",
+              "italic": false,
+              "text": "AIECS"
+            }
           ],
-          "offset": { "x": 0, "y": 0 }
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
         }
       ],
-      "offset": { "x": 0, "y": 0 },
+      "offset": {
+        "x": 0,
+        "y": 0
+      },
       "scale": 1,
       "rotation": 0
     }

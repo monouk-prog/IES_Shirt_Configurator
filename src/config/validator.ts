@@ -26,6 +26,11 @@ function validateStructure(document: Record<string, unknown>, issues: Validation
   for (const section of ["meta", "colors", "placements", "patterns"]) check(section, "mapping");
   for (const key of ["class_name", "design_name"]) check(`meta.${key}`, "string");
   check("meta.authors", "authors");
+  check("fabric", "string");
+  const fabric = valueAt("fabric");
+  if (fabric !== undefined && !["cotton", "polyester", "denim"].includes(String(fabric))) {
+    issues.push({ level: "error", path: "fabric", message: "Choose cotton, polyester, or denim." });
+  }
   for (const key of ["body", "collar", "trim", "placket", "buttons"]) check(`colors.${key}`, "string");
   check("colors.body_gradient", "mapping", true);
   check("colors.body_gradient.enabled", "boolean");

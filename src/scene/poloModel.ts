@@ -1,9 +1,37 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import type { LineStyle, ShirtConfig } from "../config/schema";
+import type { FabricType, LineStyle, ShirtConfig } from "../config/schema";
 import type { ShirtTextureCompositor } from "../texture/compositor";
 
 const MAX_WRAP_LINES = 6;
+
+interface FabricPreset {
+  normalUrl: string;
+  roughnessUrl: string;
+  roughness: number;
+  normalScale: number;
+}
+
+const FABRIC_PRESETS: Record<FabricType, FabricPreset> = {
+  cotton: {
+    normalUrl: "./textures/cotton/normal.jpg",
+    roughnessUrl: "./textures/cotton/roughness.jpg",
+    roughness: 0.92,
+    normalScale: 0.85,
+  },
+  polyester: {
+    normalUrl: "./textures/polyester/normal.jpg",
+    roughnessUrl: "./textures/polyester/roughness.jpg",
+    roughness: 0.68,
+    normalScale: 0.7,
+  },
+  denim: {
+    normalUrl: "./textures/denim/normal.jpg",
+    roughnessUrl: "./textures/denim/roughness.jpg",
+    roughness: 0.96,
+    normalScale: 1.15,
+  },
+};
 
 export interface PoloModelHandle {
   root: THREE.Group;
@@ -12,6 +40,7 @@ export interface PoloModelHandle {
   originalFabricImage: CanvasImageSource | null;
   meshSummary: string[];
   applyColors(colors: ShirtConfig["colors"]): void;
+  applyFabric(fabric: FabricType | undefined): void;
   applyLines(lines: LineStyle[] | undefined): void;
   bindCompositorTexture(compositor: ShirtTextureCompositor): void;
   dispose(): void;
@@ -173,15 +202,15 @@ if (uLineCount > 0) {
     uGradMax: { value: new THREE.Vector3(0.5, 1.0, 0.5) },
   };
 
+  const textureLoader = new THREE.TextureLoader();
+  const fabricCache = new Map<FabricType, { normal: THREE.Texture; roughness: THREE.Texture }>();
+  let activeFabric: FabricType | null = null;
+  const originalNormalRepeat = bodyEntry?.mat.normalMap?.repeat?.clone() ?? new THREE.Vector2(1, 1);
+
   if (bodyEntry) {
     bodyMeshes.push(bodyEntry.mesh);
     if (bodyEntry.mat.map) {
       originalFabricImage = bodyEntry.mat.map.image as CanvasImageSource | null;
-      // Drop dark/tinted baseColor map so colors.body renders at exact brightness
-      // while preserving normalMap for the fabric weave detail.
-      bodyEntry.mat.map.dispose();
-      bodyEntry.mat.map = null;
-      bodyEntry.mat.needsUpdate = true;
     }
 
     // Compute normalized world bounds of the body mesh for UV-independent gradient & wrap lines
@@ -369,6 +398,45 @@ if (uGradEnabled > 0.5) {
     applyToUniforms(trimLineUniforms, ["collar", "left_trim", "right_trim", "trim"]);
   };
 
+  const applyFabric = (fabric: FabricType | undefined): void => {
+    if (!bodyEntry) return;
+    const next: FabricType = fabric && fabric in FABRIC_PRESETS ? fabric : "cotton";
+    if (next === activeFabric) return;
+    activeFabric = next;
+    const preset = FABRIC_PRESETS[next];
+
+    const applySet = (pair: { normal: THREE.Texture; roughness: THREE.Texture }): void => {
+      if (activeFabric !== next) return;
+      bodyEntry.mat.normalMap = pair.normal;
+      bodyEntry.mat.roughnessMap = pair.roughness;
+      bodyEntry.mat.roughness = preset.roughness;
+      bodyEntry.mat.normalScale.set(preset.normalScale, preset.normalScale);
+      bodyEntry.mat.needsUpdate = true;
+    };
+
+    const cached = fabricCache.get(next);
+    if (cached) {
+      applySet(cached);
+      return;
+    }
+
+    const prepTex = (tex: THREE.Texture): THREE.Texture => {
+      tex.colorSpace = THREE.NoColorSpace;
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.copy(originalNormalRepeat);
+      tex.flipY = false;
+      tex.needsUpdate = true;
+      return tex;
+    };
+
+    const normal = prepTex(textureLoader.load(preset.normalUrl));
+    const roughness = prepTex(textureLoader.load(preset.roughnessUrl));
+    const pair = { normal, roughness };
+    fabricCache.set(next, pair);
+    applySet(pair);
+  };
+
   const bindCompositorTexture = (compositor: ShirtTextureCompositor): void => {
     if (!bodyEntry) return;
     compositor.setBaseImage(originalFabricImage);
@@ -377,6 +445,11 @@ if (uGradEnabled > 0.5) {
   };
 
   const dispose = (): void => {
+    for (const pair of fabricCache.values()) {
+      pair.normal.dispose();
+      pair.roughness.dispose();
+    }
+    fabricCache.clear();
     root.traverse((child) => {
       const mesh = child as THREE.Mesh;
       if (mesh.isMesh) {
@@ -402,6 +475,7 @@ if (uGradEnabled > 0.5) {
     originalFabricImage,
     meshSummary,
     applyColors,
+    applyFabric,
     applyLines,
     bindCompositorTexture,
     dispose,

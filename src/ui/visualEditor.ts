@@ -1,4 +1,5 @@
 import type {
+  FabricType,
   GradientLayer,
   ImageBlock,
   LineStyle,
@@ -65,6 +66,31 @@ function normalizeSpans(spans: TextSpan[]): TextSpan[] {
     }
   }
   return merged.length > 0 ? merged : [{ text: "" }];
+}
+
+function getOverlappingSpans(spans: TextSpan[], start: number, end: number): TextSpan[] {
+  if (end <= start) return spans.filter((s) => s.text.length > 0);
+  const hit: TextSpan[] = [];
+  let cursor = 0;
+  for (const span of spans) {
+    const spanStart = cursor;
+    const spanEnd = cursor + span.text.length;
+    cursor = spanEnd;
+    if (spanEnd > start && spanStart < end && span.text.length > 0) {
+      hit.push(span);
+    }
+  }
+  return hit;
+}
+
+function isRangeFullyStyled(
+  spans: TextSpan[],
+  start: number,
+  end: number,
+  prop: "bold" | "italic",
+): boolean {
+  const target = getOverlappingSpans(spans, start, end);
+  return target.length > 0 && target.every((s) => Boolean(s[prop]));
 }
 
 function applyStyleToRange(
@@ -238,36 +264,6 @@ function normalizedHex(value: string): string {
     return "#" + [...value.slice(1)].map((digit) => digit + digit).join("");
   }
   return value.slice(0, 7);
-}
-
-function hexToHsl(hex: string): number[] {
-  const rgb = [1, 3, 5].map((index) => parseInt(hex.slice(index, index + 2), 16) / 255);
-  const [red, green, blue] = rgb;
-  const max = Math.max(...rgb);
-  const min = Math.min(...rgb);
-  const delta = max - min;
-  const lightness = (max + min) / 2;
-  let hue = 0;
-  let saturation = 0;
-  if (delta !== 0) {
-    saturation = delta / (1 - Math.abs(2 * lightness - 1));
-    if (max === red) hue = ((green - blue) / delta) % 6;
-    else if (max === green) hue = (blue - red) / delta + 2;
-    else hue = (red - green) / delta + 4;
-  }
-  return [(hue * 60 + 360) % 360, saturation * 100, lightness * 100];
-}
-
-function hslToHex(hue: number, saturation: number, lightness: number): string {
-  const s = saturation / 100;
-  const l = lightness / 100;
-  const amplitude = s * Math.min(l, 1 - l);
-  const channels = [0, 8, 4].map((offset) => {
-    const segment = (offset + hue / 30) % 12;
-    const value = l - amplitude * Math.max(-1, Math.min(segment - 3, 9 - segment, 1));
-    return Math.round(value * 255).toString(16).padStart(2, "0");
-  });
-  return "#" + channels.join("").toUpperCase();
 }
 
 export class VisualEditor {
@@ -607,7 +603,37 @@ export class VisualEditor {
   }
 
   private buildColors(): void {
-    const { content } = this.section("Shirt colors");
+    const { content, meta } = this.section("Shirt colors");
+
+    // Fabric material selector (segmented control matching zone/line tabs)
+    const fabricOptions: ReadonlyArray<{ id: FabricType; label: string; desc: string }> = [
+      { id: "cotton", label: "Cotton", desc: "Matte jersey knit" },
+      { id: "polyester", label: "Polyester", desc: "Smooth woven herringbone" },
+      { id: "denim", label: "Denim", desc: "Coarse matte twill" },
+    ];
+    const fabricGroup = element("div", "fabric-field");
+    const fabricLabelRow = element("div", "zone-header");
+    fabricLabelRow.append(element("span", "field-label", "Fabric"));
+    const fabricDesc = element("span", "zone-req-note", "Matte jersey knit");
+    fabricLabelRow.append(fabricDesc);
+    const fabricSwitcher = element("div", "fabric-switcher");
+    fabricSwitcher.setAttribute("role", "group");
+    fabricSwitcher.setAttribute("aria-label", "Shirt fabric texture");
+    const fabricBtns = new Map<FabricType, HTMLButtonElement>();
+    for (const opt of fabricOptions) {
+      const btn = element("button", "zone-btn fabric-btn", opt.label);
+      btn.type = "button";
+      btn.dataset.fabric = opt.id;
+      btn.setAttribute("aria-pressed", String(opt.id === "cotton"));
+      btn.addEventListener("click", () => {
+        this.write("fabric", opt.id);
+      });
+      fabricBtns.set(opt.id, btn);
+      fabricSwitcher.append(btn);
+    }
+    fabricGroup.append(fabricLabelRow, fabricSwitcher);
+    content.append(fabricGroup);
+
     const primaryGrid = element("div", "shirt-color-grid");
     content.append(primaryGrid);
     this.colorField(primaryGrid, "Body", "colors.body", "#F5F5F0");
@@ -1013,6 +1039,17 @@ export class VisualEditor {
     }
 
     this.bindings.push({ sync: (config) => {
+      const rawFabric = String(getValue(config, "fabric", "cotton") ?? "cotton");
+      const activeFabric = fabricOptions.find((f) => f.id === rawFabric) ?? fabricOptions[0];
+      meta.textContent = activeFabric.label;
+      fabricDesc.textContent = activeFabric.desc;
+      for (const opt of fabricOptions) {
+        const btn = fabricBtns.get(opt.id)!;
+        const active = opt.id === activeFabric.id;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-pressed", String(active));
+      }
+
       const bodyHex = String(getValue(config, "colors.body", "#F5F5F0"));
       const enabled = Boolean(getValue(config, "colors.body_gradient.enabled", false));
       const rawStops = getValue(config, "colors.body_gradient.stops", null);
@@ -1637,7 +1674,11 @@ export class VisualEditor {
     });
   }
 
-  private renderRichPreview(container: HTMLElement, block: TextBlock): void {
+  private renderRichPreview(
+    container: HTMLElement,
+    block: TextBlock,
+    highlightRange?: { start: number; end: number } | null,
+  ): void {
     container.replaceChildren();
     container.style.textAlign = block.align ?? "center";
     const baseFont = block.font || "Inter, sans-serif";
@@ -1648,15 +1689,42 @@ export class VisualEditor {
       container.append(element("span", "rich-preview-empty", "Preview appears here"));
       return;
     }
-    for (const span of block.spans ?? []) {
+
+    const hlStart = highlightRange && highlightRange.end > highlightRange.start ? highlightRange.start : -1;
+    const hlEnd = highlightRange && highlightRange.end > highlightRange.start ? highlightRange.end : -1;
+
+    const createStyledSpan = (chunk: string, span: TextSpan): HTMLSpanElement => {
       const node = document.createElement("span");
-      node.textContent = span.text;
+      node.textContent = chunk;
       node.style.fontFamily = span.font || baseFont;
       node.style.color = span.color || baseColor;
       node.style.fontWeight = span.bold ? "700" : "400";
       node.style.fontStyle = span.italic ? "italic" : "normal";
-      node.style.fontSize = `${Math.max(10, Math.min(24, Math.round((span.size ?? baseSize) * 0.3)))}px`;
-      container.append(node);
+      node.style.fontSize = `${Math.max(10, Math.min(75, Math.round((span.size ?? baseSize) * 0.3)))}px`;
+      return node;
+    };
+
+    let cursor = 0;
+    for (const span of block.spans ?? []) {
+      const spanStart = cursor;
+      const spanEnd = cursor + span.text.length;
+      cursor = spanEnd;
+      if (hlEnd <= spanStart || hlStart >= spanEnd) {
+        container.append(createStyledSpan(span.text, span));
+        continue;
+      }
+      if (spanStart < hlStart) {
+        container.append(createStyledSpan(span.text.slice(0, hlStart - spanStart), span));
+      }
+      const midStart = Math.max(0, hlStart - spanStart);
+      const midEnd = Math.min(span.text.length, hlEnd - spanStart);
+      const mark = document.createElement("mark");
+      mark.className = "rich-selection-mark";
+      mark.append(createStyledSpan(span.text.slice(midStart, midEnd), span));
+      container.append(mark);
+      if (spanEnd > hlEnd) {
+        container.append(createStyledSpan(span.text.slice(hlEnd - spanStart), span));
+      }
     }
   }
 
@@ -1702,8 +1770,20 @@ export class VisualEditor {
     textarea.placeholder = "Type text… select words to bold, italicize, resize, or recolor.";
     textarea.value = (draft.spans ?? []).map((s) => s.text).join("");
 
+    // Persisted selection range so the preview keeps highlighting selected text
+    // even when focus moves to toolbar buttons, size input, or the color popover.
+    let activeRange: { start: number; end: number } | null = null;
+    let syncToolbarFromSelection = (): void => {};
+    const captureSelection = (): void => {
+      const start = textarea.selectionStart ?? 0;
+      const end = textarea.selectionEnd ?? 0;
+      activeRange = end > start ? { start, end } : null;
+      syncToolbarFromSelection();
+      this.renderRichPreview(preview, draft, activeRange);
+    };
+
     const preview = element("div", "rich-text-preview");
-    this.renderRichPreview(preview, draft);
+    this.renderRichPreview(preview, draft, activeRange);
 
     const footer = element("div", "rich-draft-actions");
     const draftStatus = element("span", "rich-draft-status", "Synced with shirt");
@@ -1717,8 +1797,26 @@ export class VisualEditor {
     btnWrap.append(discardBtn, applyBtn);
     footer.append(draftStatus, btnWrap);
 
+    const styleGroup = element("div", "rich-btn-group");
+    const boldBtn = element("button", "rich-btn rich-bold", "B");
+    boldBtn.type = "button";
+    boldBtn.title = "Bold (selection or block)";
+    boldBtn.setAttribute("aria-pressed", "false");
+
+    const italicBtn = element("button", "rich-btn rich-italic", "I");
+    italicBtn.type = "button";
+    italicBtn.title = "Italic (selection or block)";
+    italicBtn.setAttribute("aria-pressed", "false");
+    styleGroup.append(boldBtn, italicBtn);
+
+    const getEffectiveRange = (): { start: number; end: number } => {
+      if (activeRange && activeRange.end > activeRange.start) return activeRange;
+      return { start: textarea.selectionStart ?? 0, end: textarea.selectionEnd ?? 0 };
+    };
+
     const syncDraftUI = (): void => {
-      this.renderRichPreview(preview, draft);
+      this.renderRichPreview(preview, draft, activeRange);
+      syncToolbarFromSelection();
       for (const [align, btn] of alignButtons) {
         btn.classList.toggle("active", (draft.align ?? "center") === align);
       }
@@ -1735,8 +1833,7 @@ export class VisualEditor {
     };
 
     const applyPatch = (patch: Partial<Omit<TextSpan, "text">>, fallbackToBlock?: () => Partial<TextBlock>): void => {
-      const start = textarea.selectionStart ?? 0;
-      const end = textarea.selectionEnd ?? 0;
+      const { start, end } = getEffectiveRange();
       if (end > start) {
         draft = { ...draft, spans: applyStyleToRange(draft.spans ?? [], start, end, patch) };
       } else {
@@ -1747,161 +1844,149 @@ export class VisualEditor {
       markDirty();
     };
 
-    const styleGroup = element("div", "rich-btn-group");
-    const boldBtn = element("button", "rich-btn rich-bold", "B");
-    boldBtn.type = "button";
-    boldBtn.title = "Bold (selection or block)";
     boldBtn.addEventListener("click", () => {
-      const allBold = (draft.spans ?? []).every((s) => Boolean(s.bold));
-      applyPatch({ bold: !allBold });
+      const { start, end } = getEffectiveRange();
+      const currentlyBold = isRangeFullyStyled(draft.spans ?? [], start, end, "bold");
+      applyPatch({ bold: !currentlyBold });
     });
 
-    const italicBtn = element("button", "rich-btn rich-italic", "I");
-    italicBtn.type = "button";
-    italicBtn.title = "Italic (selection or block)";
     italicBtn.addEventListener("click", () => {
-      const allItalic = (draft.spans ?? []).every((s) => Boolean(s.italic));
-      applyPatch({ italic: !allItalic });
-    });
-    styleGroup.append(boldBtn, italicBtn);
-
-    // Custom inline color popover anchored right-to-left so it never clips off the viewport
-    const colorWrap = element("div", "rich-color-popover-wrap");
-    const colorTrigger = element("button", "rich-color-trigger");
-    colorTrigger.type = "button";
-    colorTrigger.title = "Text color (selection or block)";
-    colorTrigger.setAttribute("aria-label", "Text color");
-    colorTrigger.setAttribute("aria-expanded", "false");
-    const colorSwatch = element("span", "rich-color-swatch");
-    let activeColor = normalizedHex(draft.color || "#1B2A4A").toUpperCase();
-    colorSwatch.style.backgroundColor = activeColor;
-    colorTrigger.append(colorSwatch);
-
-    const colorPopover = element("div", "rich-color-popover");
-    colorPopover.hidden = true;
-
-    const quickPalette = [
-      "#1B2A4A", "#111827", "#FFFFFF", "#F5F5F0",
-      "#0F766E", "#B45309", "#DC2626", "#2563EB",
-      "#475569", "#166534", "#7C3AED", "#CA8A04",
-    ];
-    const swatchGrid = element("div", "rich-swatch-grid");
-    const hexIn = element("input", "design-input hex-input rich-popover-hex");
-    hexIn.type = "text";
-    hexIn.value = activeColor;
-    hexIn.pattern = "#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})";
-    hexIn.spellcheck = false;
-    hexIn.setAttribute("aria-label", "Color hex code");
-
-    let hsl = hexToHsl(activeColor);
-    const hslSliders: Array<{ slider: HTMLInputElement; out: HTMLOutputElement }> = [];
-
-    const hexRow = element("div", "rich-popover-hex-row");
-    const popoverPreview = element("span", "rich-popover-preview");
-    popoverPreview.style.backgroundColor = activeColor;
-    hexRow.append(popoverPreview, hexIn);
-
-    const commitTextColor = (hex: string, fromHsl = false): void => {
-      const upper = normalizedHex(/^#([\da-f]{3}|[\da-f]{6}|[\da-f]{8})$/i.test(hex) ? hex : activeColor).toUpperCase();
-      activeColor = upper;
-      colorSwatch.style.backgroundColor = upper;
-      popoverPreview.style.backgroundColor = upper;
-      if (document.activeElement !== hexIn) hexIn.value = upper;
-      if (!fromHsl) {
-        hsl = hexToHsl(upper);
-        hslSliders.forEach(({ slider, out }, i) => {
-          slider.value = String(Math.round(hsl[i]));
-          out.value = `${Math.round(hsl[i])}${i === 0 ? "°" : "%"}`;
-        });
-      }
-      applyPatch({ color: upper }, () => ({ color: upper }));
-    };
-
-    for (const hex of quickPalette) {
-      const sw = element("button", "rich-swatch-btn");
-      sw.type = "button";
-      sw.style.backgroundColor = hex;
-      sw.title = hex;
-      sw.setAttribute("aria-label", `Use color ${hex}`);
-      sw.addEventListener("click", () => {
-        commitTextColor(hex);
-      });
-      swatchGrid.append(sw);
-    }
-
-    hexIn.addEventListener("input", () => {
-      if (hexIn.value && hexIn.validity.valid) commitTextColor(hexIn.value);
+      const { start, end } = getEffectiveRange();
+      const currentlyItalic = isRangeFullyStyled(draft.spans ?? [], start, end, "italic");
+      applyPatch({ italic: !currentlyItalic });
     });
 
-    const hslWrap = element("div", "rich-popover-hsl");
-    ["H", "S", "L"].forEach((ch, idx) => {
-      const row = element("label", "rich-hsl-row");
-      const slider = element("input", idx === 0 ? "color-hue" : "");
-      slider.type = "range";
-      slider.min = "0";
-      slider.max = idx === 0 ? "360" : "100";
-      slider.step = "1";
-      slider.value = String(Math.round(hsl[idx]));
-      const out = element("output", "", `${Math.round(hsl[idx])}${idx === 0 ? "°" : "%"}`);
-      slider.addEventListener("input", () => {
-        hsl[idx] = slider.valueAsNumber;
-        out.value = `${Math.round(hsl[idx])}${idx === 0 ? "°" : "%"}`;
-        commitTextColor(hslToHex(hsl[0], hsl[1], hsl[2]), true);
-      });
-      row.append(element("span", "", ch), slider, out);
-      hslWrap.append(row);
-      hslSliders.push({ slider, out });
-    });
+    textarea.addEventListener("select", captureSelection);
+    textarea.addEventListener("keyup", captureSelection);
+    textarea.addEventListener("mouseup", captureSelection);
+    textarea.addEventListener("touchend", captureSelection);
 
-    colorPopover.append(swatchGrid, hexRow, hslWrap);
-    colorWrap.append(colorTrigger, colorPopover);
-
-    const setPopoverOpen = (open: boolean): void => {
-      colorPopover.hidden = !open;
-      colorTrigger.setAttribute("aria-expanded", String(open));
-    };
-    colorTrigger.addEventListener("click", (event) => {
-      event.stopPropagation();
-      setPopoverOpen(colorPopover.hidden);
-    });
-    colorPopover.addEventListener("click", (event) => event.stopPropagation());
-    document.addEventListener("click", () => {
-      if (!colorPopover.hidden) setPopoverOpen(false);
-    });
-    colorPopover.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") {
-        setPopoverOpen(false);
-        colorTrigger.focus();
-      }
+    // Use the shared portaled color popover so it opens directly below the trigger
+    // and is never clipped by the sidebar scroll container or 3D viewport.
+    const colorPopover = createColorPopover({
+      initialColor: draft.color || "#1B2A4A",
+      label: "Text color (selection or block)",
+      onChange: (hex) => applyPatch({ color: hex }, () => ({ color: hex })),
     });
 
     const sizeInput = element("input", "design-input rich-size-input");
     sizeInput.type = "number";
     sizeInput.min = "8";
-    sizeInput.max = "300";
+    sizeInput.max = "250";
     sizeInput.step = "1";
-    sizeInput.title = "Font size (selection or block)";
+    sizeInput.title = "Font size (8–250, selection or block)";
     sizeInput.value = String(draft.size ?? 40);
     sizeInput.addEventListener("input", () => {
       if (sizeInput.value !== "" && Number.isFinite(sizeInput.valueAsNumber)) {
-        const size = Math.max(8, Math.min(300, sizeInput.valueAsNumber));
+        const size = Math.max(8, Math.min(250, sizeInput.valueAsNumber));
         applyPatch({ size }, () => ({ size }));
       }
     });
 
-    toolbar.append(alignGroup, styleGroup, colorWrap, sizeInput);
+    toolbar.append(alignGroup, styleGroup, colorPopover.element, sizeInput);
 
     const fontSelect = element("select", "design-input block-font-select");
     fontSelect.title = "Font family (selection or block)";
+    const mixedFontOption = new Option("—", "");
+    mixedFontOption.hidden = true;
+    mixedFontOption.disabled = true;
+    fontSelect.add(mixedFontOption);
     for (const [label, value] of FONT_OPTIONS) fontSelect.add(new Option(label, value));
     fontSelect.value = draft.font || "Inter, sans-serif";
     fontSelect.addEventListener("change", () => {
+      if (!fontSelect.value) return;
       const font = fontSelect.value;
       applyPatch({ font }, () => ({ font }));
     });
 
+    const readUniform = <T>(
+      spans: TextSpan[],
+      resolve: (span: TextSpan) => T,
+      normalize: (v: T) => string = (v) => String(v),
+    ): { mixed: true } | { mixed: false; value: T } => {
+      if (spans.length === 0) return { mixed: true };
+      const first = resolve(spans[0]);
+      const firstKey = normalize(first);
+      for (let i = 1; i < spans.length; i++) {
+        if (normalize(resolve(spans[i])) !== firstKey) return { mixed: true };
+      }
+      return { mixed: false, value: first };
+    };
+
+    const setColorMixedUI = (mixed: boolean, hex?: string): void => {
+      if (mixed) {
+        colorPopover.setMixed(true);
+      } else if (hex) {
+        colorPopover.setValue(hex);
+      }
+    };
+
+    syncToolbarFromSelection = (): void => {
+      const { start, end } = getEffectiveRange();
+      const spans = draft.spans ?? [];
+      const boldActive = isRangeFullyStyled(spans, start, end, "bold");
+      const italicActive = isRangeFullyStyled(spans, start, end, "italic");
+      boldBtn.classList.toggle("active", boldActive);
+      boldBtn.setAttribute("aria-pressed", String(boldActive));
+      italicBtn.classList.toggle("active", italicActive);
+      italicBtn.setAttribute("aria-pressed", String(italicActive));
+
+      const baseFont = draft.font || "Inter, sans-serif";
+      const baseColor = draft.color || "#1B2A4A";
+      const baseSize = draft.size ?? 40;
+
+      if (end <= start) {
+        if (document.activeElement !== sizeInput) {
+          sizeInput.value = String(baseSize);
+          sizeInput.placeholder = "";
+        }
+        fontSelect.value = baseFont;
+        setColorMixedUI(false, baseColor);
+        return;
+      }
+
+      const selectedSpans = getOverlappingSpans(spans, start, end);
+
+      const sizeRes = readUniform(selectedSpans, (s) => s.size ?? baseSize);
+      if (document.activeElement !== sizeInput) {
+        if (sizeRes.mixed) {
+          sizeInput.value = "";
+          sizeInput.placeholder = "—";
+        } else {
+          sizeInput.value = String(sizeRes.value);
+          sizeInput.placeholder = "";
+        }
+      }
+
+      const fontRes = readUniform(selectedSpans, (s) => s.font || baseFont);
+      if (fontRes.mixed) {
+        fontSelect.value = "";
+      } else {
+        if (!Array.from(fontSelect.options).some((opt) => opt.value === fontRes.value)) {
+          fontSelect.add(new Option(fontRes.value, fontRes.value));
+        }
+        fontSelect.value = fontRes.value;
+      }
+
+      const colorRes = readUniform(
+        selectedSpans,
+        (s) => s.color || baseColor,
+        (v) => normalizedHex(/^#([\da-f]{3}|[\da-f]{6}|[\da-f]{8})$/i.test(v) ? v : baseColor).toUpperCase(),
+      );
+      if (colorRes.mixed) {
+        setColorMixedUI(true);
+      } else {
+        setColorMixedUI(false, colorRes.value);
+      }
+    };
+
+    syncToolbarFromSelection();
+
     textarea.addEventListener("input", () => {
       draft = { ...draft, spans: updateSpansForTextChange(draft.spans ?? [], textarea.value) };
+      const start = textarea.selectionStart ?? 0;
+      const end = textarea.selectionEnd ?? 0;
+      activeRange = end > start ? { start, end } : null;
       markDirty();
     });
 
@@ -1958,24 +2043,18 @@ export class VisualEditor {
     offsetDetails.append(offsetGrid, rotRow);
 
     applyBtn.addEventListener("click", () => {
+      activeRange = null;
       dirty = false;
       syncDraftUI();
       onUpdate(structuredClone(draft));
     });
 
     discardBtn.addEventListener("click", () => {
+      activeRange = null;
       draft = structuredClone(getBlock());
       textarea.value = (draft.spans ?? []).map((s) => s.text).join("");
       fontSelect.value = draft.font || "Inter, sans-serif";
-      activeColor = normalizedHex(draft.color || "#1B2A4A").toUpperCase();
-      colorSwatch.style.backgroundColor = activeColor;
-      popoverPreview.style.backgroundColor = activeColor;
-      hexIn.value = activeColor;
-      hsl = hexToHsl(activeColor);
-      hslSliders.forEach(({ slider, out }, i) => {
-        slider.value = String(Math.round(hsl[i]));
-        out.value = `${Math.round(hsl[i])}${i === 0 ? "°" : "%"}`;
-      });
+      colorPopover.setValue(draft.color || "#1B2A4A");
       sizeInput.value = String(draft.size ?? 40);
       oxIn.value = String(draft.offset?.x ?? 0);
       oyIn.value = String(draft.offset?.y ?? 0);

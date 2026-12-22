@@ -11,6 +11,7 @@ export interface ColorPopoverHandle {
   trigger: HTMLButtonElement;
   getValue(): string;
   setValue(hex: string): void;
+  setMixed(mixed: boolean): void;
 }
 
 const HEX_RE = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
@@ -117,9 +118,34 @@ export function createColorPopover(options: ColorPopoverOptions): ColorPopoverHa
 
   const formatNum = (v: number): string => (Number.isInteger(v) ? String(v) : String(Number(v.toFixed(1))));
 
+  const setMixedVisual = (mixed: boolean): void => {
+    swatch.classList.toggle("is-mixed", mixed);
+    popoverPreview.classList.toggle("is-mixed", mixed);
+    swatch.textContent = mixed ? "?" : "";
+    popoverPreview.textContent = mixed ? "?" : "";
+    if (mixed) {
+      swatch.style.backgroundColor = "";
+      popoverPreview.style.backgroundColor = "";
+      if (document.activeElement !== hexIn) {
+        hexIn.value = "";
+        hexIn.placeholder = "—";
+      }
+    } else {
+      hexIn.placeholder = "";
+      swatch.style.backgroundColor = activeColor;
+      popoverPreview.style.backgroundColor = activeColor;
+      if (document.activeElement !== hexIn) hexIn.value = activeColor;
+    }
+  };
+
   const syncVisuals = (hex: string, fromHsl = false): void => {
     const upper = normalizedHex(HEX_RE.test(hex) ? hex : activeColor).toUpperCase();
     activeColor = upper;
+    swatch.classList.remove("is-mixed");
+    popoverPreview.classList.remove("is-mixed");
+    swatch.textContent = "";
+    popoverPreview.textContent = "";
+    hexIn.placeholder = "";
     swatch.style.backgroundColor = upper;
     popoverPreview.style.backgroundColor = upper;
     if (document.activeElement !== hexIn) hexIn.value = upper;
@@ -210,12 +236,58 @@ export function createColorPopover(options: ColorPopoverOptions): ColorPopoverHa
     popover.style.top = `${Math.round(top)}px`;
   };
 
+  let closeTimer = 0;
+  let pointerInsidePopover = false;
+  let pointerInsideTrigger = false;
+  let isDragging = false;
+
+  const cancelCloseTimer = (): void => {
+    window.clearTimeout(closeTimer);
+    closeTimer = 0;
+  };
+
   const close = (): void => {
+    cancelCloseTimer();
+    isDragging = false;
     popover.hidden = true;
     if (popover.parentElement === document.body) wrap.append(popover);
     trigger.setAttribute("aria-expanded", "false");
     if (activeCloseFn === close) activeCloseFn = null;
   };
+
+  const scheduleCloseIfOutside = (): void => {
+    cancelCloseTimer();
+    if (popover.hidden || isDragging || pointerInsidePopover || pointerInsideTrigger) return;
+    closeTimer = window.setTimeout(() => {
+      if (!isDragging && !pointerInsidePopover && !pointerInsideTrigger) close();
+    }, 220);
+  };
+
+  trigger.addEventListener("mouseenter", () => {
+    pointerInsideTrigger = true;
+    cancelCloseTimer();
+  });
+  trigger.addEventListener("mouseleave", () => {
+    pointerInsideTrigger = false;
+    scheduleCloseIfOutside();
+  });
+  popover.addEventListener("mouseenter", () => {
+    pointerInsidePopover = true;
+    cancelCloseTimer();
+  });
+  popover.addEventListener("mouseleave", () => {
+    pointerInsidePopover = false;
+    scheduleCloseIfOutside();
+  });
+  popover.addEventListener("pointerdown", () => {
+    isDragging = true;
+    cancelCloseTimer();
+  });
+  window.addEventListener("pointerup", () => {
+    if (!isDragging) return;
+    isDragging = false;
+    scheduleCloseIfOutside();
+  });
 
   trigger.addEventListener("click", (event) => {
     event.stopPropagation();
@@ -228,6 +300,7 @@ export function createColorPopover(options: ColorPopoverOptions): ColorPopoverHa
       positionPopover();
       trigger.setAttribute("aria-expanded", "true");
       activeCloseFn = close;
+      cancelCloseTimer();
     } else {
       close();
     }
@@ -246,5 +319,6 @@ export function createColorPopover(options: ColorPopoverOptions): ColorPopoverHa
     trigger,
     getValue: () => activeColor,
     setValue: (hex: string) => syncVisuals(hex, false),
+    setMixed: (mixed: boolean) => setMixedVisual(mixed),
   };
 }

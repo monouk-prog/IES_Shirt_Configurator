@@ -139,12 +139,15 @@ export interface LineStyle {
   pitch?: number;    // degrees (-90..90) front-to-back tilt
 }
 
+export type FabricType = "cotton" | "polyester" | "denim";
+
 export interface ShirtConfig {
   meta: {
     class_name: string;
     design_name: string;
     authors: string[];
   };
+  fabric?: FabricType;
   colors: {
     body: string;
     body_gradient?: BodyGradientConfig;
@@ -187,6 +190,7 @@ export const DEFAULT_CONFIG: ShirtConfig = {
     design_name: "",
     authors: [],
   },
+  fabric: "cotton",
   colors: {
     body: "#F5F5F0",
     body_gradient: {
@@ -228,7 +232,7 @@ export const DEFAULT_CONFIG: ShirtConfig = {
       rotation: 0,
     },
     back: {
-      gap: 28,
+      gap: 2,
       blocks: [
         {
           type: "text",
@@ -236,7 +240,15 @@ export const DEFAULT_CONFIG: ShirtConfig = {
           font: "Montserrat, sans-serif",
           color: "#1B2A4A",
           size: 67,
-          spans: [{ text: "International Programme", bold: true }],
+          spans: [
+            {
+              text: "International Programme",
+              bold: true,
+              size: 53,
+              italic: false,
+              color: "#CA8A04",
+            },
+          ],
           offset: { x: 0, y: 0 },
         },
         {
@@ -245,7 +257,7 @@ export const DEFAULT_CONFIG: ShirtConfig = {
           font: "Inter, sans-serif",
           color: "#334155",
           size: 26,
-          spans: [{ text: "Computer Science • Business • Engineering" }],
+          spans: [{ text: "Computer Science •  AI Engineering and Cyber Security" }],
           offset: { x: 0, y: 0 },
         },
       ],
@@ -261,10 +273,23 @@ export const DEFAULT_CONFIG: ShirtConfig = {
           align: "center",
           font: "Montserrat, sans-serif",
           color: "#1B2A4A",
-          size: 52,
+          size: 102,
           spans: [
-            { text: "Gen 1\n", size: 48, bold: true },
-            { text: "CS", size: 66, bold: true },
+            {
+              size: 110,
+              bold: true,
+              font: '"Courier New", monospace',
+              italic: true,
+              text: "Genie 1\n",
+              color: "#CA8A04",
+            },
+            {
+              size: 75,
+              bold: false,
+              font: '"Courier New", monospace',
+              italic: false,
+              text: "AIECS",
+            },
           ],
           offset: { x: 0, y: 0 },
         },
@@ -281,10 +306,23 @@ export const DEFAULT_CONFIG: ShirtConfig = {
           align: "center",
           font: "Montserrat, sans-serif",
           color: "#1B2A4A",
-          size: 52,
+          size: 102,
           spans: [
-            { text: "Gen 1\n", size: 48, bold: true },
-            { text: "CS", size: 66, bold: true },
+            {
+              size: 110,
+              bold: true,
+              font: '"Courier New", monospace',
+              italic: true,
+              text: "Genie 1\n",
+              color: "#CA8A04",
+            },
+            {
+              size: 75,
+              bold: false,
+              font: '"Courier New", monospace',
+              italic: false,
+              text: "AIECS",
+            },
           ],
           offset: { x: 0, y: 0 },
         },

@@ -905,6 +905,25 @@ textarea:focus-visible {
   gap: 0 12px;
 }
 
+.fabric-field {
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.fabric-switcher {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.fabric-btn {
+  justify-content: center;
+  padding: 7px 8px;
+  font-size: 11px;
+  text-align: center;
+}
+
 .shirt-color-grid .design-field:has(.color-tune[open]) {
   grid-column: 1 / -1;
 }
@@ -1743,6 +1762,29 @@ input[type="range"]:active::-moz-range-thumb {
   height: 100%;
   border-radius: 2px;
   border: 1px solid rgba(0, 0, 0, 0.2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--muted);
+}
+
+.rich-color-swatch.is-mixed,
+.rich-popover-preview.is-mixed {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  background: repeating-conic-gradient(
+    var(--surface-hover) 0% 25%,
+    var(--surface) 0% 50%
+  ) 0 0 / 8px 8px;
 }
 
 .rich-color-popover {
@@ -2016,6 +2058,12 @@ input[type="range"]:active::-moz-range-thumb {
 .rich-preview-empty {
   font-size: 11px;
   color: var(--muted);
+}
+
+.rich-selection-mark {
+  background: var(--accent-soft);
+  border-radius: 2px;
+  box-shadow: inset 0 -2px 0 var(--accent);
 }
 
 .block-font-select {
