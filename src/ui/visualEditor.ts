@@ -10,6 +10,7 @@ import type {
   ZoneBlock,
 } from "../config/schema";
 import type { CameraPreset } from "../scene/studio";
+import { createColorPopover, type ColorPopoverHandle } from "./colorPopover";
 
 type FieldValue =
   | string
@@ -415,59 +416,34 @@ export class VisualEditor {
   private colorField(parent: HTMLElement, title: string, path: string, fallback: string): void {
     const { row, id } = this.labeledField(parent, title, path);
     const controls = element("div", "color-inputs");
-    const picker = element("input", "color-picker");
-    picker.type = "color";
-    picker.id = id;
+    const popover = createColorPopover({
+      initialColor: fallback,
+      label: title,
+      id,
+      triggerClass: "color-field-trigger",
+      onChange: (val) => this.write(path, val),
+    });
     const hex = element("input", "design-input hex-input");
     hex.type = "text";
     hex.setAttribute("aria-label", `${title} hex code`);
     hex.pattern = "#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})";
     hex.spellcheck = false;
     hex.addEventListener("input", () => {
-      if (hex.value && hex.validity.valid) this.write(path, hex.value);
+      if (hex.value && hex.validity.valid) {
+        const upper = hex.value.toUpperCase();
+        popover.setValue(upper);
+        this.write(path, upper);
+      }
     });
     hex.addEventListener("change", () => { if (!hex.validity.valid) hex.reportValidity(); });
-    picker.addEventListener("input", () => this.write(path, picker.value.toUpperCase()));
-    controls.append(picker, hex);
+    controls.append(popover.element, hex);
     row.append(controls);
 
-    const fineTune = element("details", "color-tune");
-    fineTune.append(element("summary", "", "Color sliders"));
-    row.append(fineTune);
-    let hsl = hexToHsl(normalizedHex(fallback));
-    let lastColor = "";
-    const sliders = ["Hue", "Saturation", "Lightness"].map((label, index) => {
-      const sliderRow = element("label", "color-slider-row");
-      const name = element("span", "", label);
-      const slider = element("input", index === 0 ? "color-hue" : "");
-      slider.type = "range";
-      slider.min = "0";
-      slider.max = index === 0 ? "360" : "100";
-      slider.step = "1";
-      slider.setAttribute("aria-label", `${title} ${label.toLowerCase()}`);
-      const output = element("output");
-      slider.addEventListener("input", () => {
-        hsl[index] = slider.valueAsNumber;
-        lastColor = hslToHex(hsl[0], hsl[1], hsl[2]);
-        this.write(path, lastColor);
-      });
-      sliderRow.append(name, slider, output);
-      fineTune.append(sliderRow);
-      return { slider, output };
-    });
     this.bindings.push({ sync: (config) => {
       const color = String(getValue(config, path, fallback));
       const normalized = normalizedHex(/^#([\da-f]{3}|[\da-f]{6}|[\da-f]{8})$/i.test(color) ? color : fallback);
-      if (color.toUpperCase() !== lastColor.toUpperCase()) {
-        hsl = hexToHsl(normalized);
-        lastColor = color;
-      }
-      picker.value = normalized;
+      popover.setValue(normalized);
       if (document.activeElement !== hex) hex.value = color;
-      sliders.forEach(({ slider, output }, index) => {
-        if (document.activeElement !== slider) slider.value = String(Math.round(hsl[index]));
-        output.value = `${Math.round(hsl[index])}${index === 0 ? "°" : "%"}`;
-      });
     } });
   }
 
@@ -739,31 +715,38 @@ export class VisualEditor {
     evenDistBtn.addEventListener("click", () => {
       this.write("colors.body_gradient.positions", evenPositions(1 + currentStops.length));
     });
+    const stopPopovers: ColorPopoverHandle[] = [];
     const renderStops = (stops: string[]): void => {
       currentStops = stops.length > 0 ? stops.slice(0, 4) : ["#1B2A4A"];
+      stopPopovers.length = 0;
       stopsList.replaceChildren();
       currentStops.forEach((hex, index) => {
         const stopRow = element("div", "gradient-stop-row");
         const stopName = element("span", "gradient-stop-label", `Stop ${index + 2}`);
-        const picker = element("input", "color-picker");
-        picker.type = "color";
-        picker.value = normalizedHex(/^#([\da-f]{3}|[\da-f]{6}|[\da-f]{8})$/i.test(hex) ? hex : "#1B2A4A");
-        picker.setAttribute("aria-label", `Gradient stop ${index + 2} color`);
+        const commitStop = (value: string): void => {
+          const next = currentStops.slice();
+          next[index] = value;
+          this.write("colors.body_gradient.stops", next);
+        };
+        const popover = createColorPopover({
+          initialColor: hex,
+          label: `Gradient stop ${index + 2} color`,
+          triggerClass: "compact-color-trigger",
+          onChange: (val) => commitStop(val),
+        });
+        stopPopovers.push(popover);
         const hexInput = element("input", "design-input hex-input");
         hexInput.type = "text";
         hexInput.value = hex;
         hexInput.pattern = "#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})";
         hexInput.spellcheck = false;
         hexInput.setAttribute("aria-label", `Gradient stop ${index + 2} hex code`);
-
-        const commitStop = (value: string): void => {
-          const next = currentStops.slice();
-          next[index] = value;
-          this.write("colors.body_gradient.stops", next);
-        };
-        picker.addEventListener("input", () => commitStop(picker.value.toUpperCase()));
         hexInput.addEventListener("input", () => {
-          if (hexInput.value && hexInput.validity.valid) commitStop(hexInput.value.toUpperCase());
+          if (hexInput.value && hexInput.validity.valid) {
+            const upper = hexInput.value.toUpperCase();
+            popover.setValue(upper);
+            commitStop(upper);
+          }
         });
 
         const removeBtn = element("button", "gradient-stop-remove", "×");
@@ -780,7 +763,7 @@ export class VisualEditor {
           ]);
         });
 
-        stopRow.append(stopName, picker, hexInput, removeBtn);
+        stopRow.append(stopName, popover.element, hexInput, removeBtn);
         stopsList.append(stopRow);
       });
       addStopBtn.disabled = currentStops.length >= 4;
@@ -860,27 +843,32 @@ export class VisualEditor {
         const colorPair = element("div", "gradient-layer-colors");
         [0, 1].forEach((stopIdx) => {
           const cell = element("div", "gradient-stop-row layer-stop-row");
-          const picker = element("input", "color-picker");
-          picker.type = "color";
-          picker.value = normalizedHex(/^#([\da-f]{3}|[\da-f]{6}|[\da-f]{8})$/i.test(layer.stops[stopIdx]) ? layer.stops[stopIdx] : "#0F766E");
-          picker.setAttribute("aria-label", `Layer ${idx + 2} color ${stopIdx + 1}`);
-          const hexInput = element("input", "design-input hex-input");
-          hexInput.type = "text";
-          hexInput.value = layer.stops[stopIdx];
-          hexInput.pattern = "#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})";
-          hexInput.spellcheck = false;
-          hexInput.setAttribute("aria-label", `Layer ${idx + 2} hex ${stopIdx + 1}`);
           const commitColor = (val: string): void => {
             const next = currentLayers.map((item, i) => i === idx
               ? { ...item, stops: item.stops.map((c, si) => (si === stopIdx ? val : c)) }
               : item);
             this.write("colors.body_gradient.layers", next);
           };
-          picker.addEventListener("input", () => commitColor(picker.value.toUpperCase()));
-          hexInput.addEventListener("input", () => {
-            if (hexInput.value && hexInput.validity.valid) commitColor(hexInput.value.toUpperCase());
+          const popover = createColorPopover({
+            initialColor: layer.stops[stopIdx],
+            label: `Layer ${idx + 2} color ${stopIdx + 1}`,
+            triggerClass: "compact-color-trigger",
+            onChange: (val) => commitColor(val),
           });
-          cell.append(picker, hexInput);
+          const hexInput = element("input", "design-input hex-input");
+          hexInput.type = "text";
+          hexInput.value = layer.stops[stopIdx];
+          hexInput.pattern = "#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})";
+          hexInput.spellcheck = false;
+          hexInput.setAttribute("aria-label", `Layer ${idx + 2} hex ${stopIdx + 1}`);
+          hexInput.addEventListener("input", () => {
+            if (hexInput.value && hexInput.validity.valid) {
+              const upper = hexInput.value.toUpperCase();
+              popover.setValue(upper);
+              commitColor(upper);
+            }
+          });
+          cell.append(popover.element, hexInput);
           colorPair.append(cell);
         });
         box.append(colorPair);
@@ -1028,10 +1016,8 @@ export class VisualEditor {
         currentStops = stops;
         stops.forEach((hex, index) => {
           const row = stopsList.children[index];
-          const picker = row?.querySelector('input[type="color"]') as HTMLInputElement | null;
           const hexInput = row?.querySelector('input[type="text"]') as HTMLInputElement | null;
-          const normalized = normalizedHex(/^#([\da-f]{3}|[\da-f]{6}|[\da-f]{8})$/i.test(hex) ? hex : "#1B2A4A");
-          if (picker && document.activeElement !== picker) picker.value = normalized;
+          stopPopovers[index]?.setValue(hex);
           if (hexInput && document.activeElement !== hexInput && hexInput.value !== hex) hexInput.value = hex;
         });
       }
@@ -1209,15 +1195,17 @@ export class VisualEditor {
       gapRow.hidden = blocks.length < 2;
 
       blocks.forEach((block, index) => {
-        const card = element("div", "block-card");
+        const card = element("details", "block-card");
+        card.open = true;
         card.dataset.blockIndex = String(index);
         card.dataset.blockType = block.type;
 
-        const header = element("div", "block-card-header");
+        const header = element("summary", "block-card-header");
         const title = block.type === "text" ? "Text box" : block.type === "image" ? "Image" : "Line styling";
         header.append(element("span", "block-card-title", `${index + 1}. ${title}`));
 
         const actions = element("div", "block-card-actions");
+        actions.addEventListener("click", (event) => event.stopPropagation());
         const upBtn = element("button", "block-icon-btn", "↑");
         upBtn.type = "button";
         upBtn.title = "Move up";
@@ -1251,16 +1239,19 @@ export class VisualEditor {
         header.append(actions);
         card.append(header);
 
+        const body = element("div", "block-card-body");
+        card.append(body);
+
         if (block.type === "text") {
-          this.buildTextBlockControls(card, block, () => currentBlocks[index] as TextBlock, (updated) => {
+          this.buildTextBlockControls(body, block, () => currentBlocks[index] as TextBlock, (updated) => {
             writeBlocks(currentBlocks.map((b, i) => (i === index ? updated : b)));
           });
         } else if (block.type === "image") {
-          this.buildImageBlockControls(card, block, () => currentBlocks[index] as ImageBlock, (updated) => {
+          this.buildImageBlockControls(body, block, () => currentBlocks[index] as ImageBlock, (updated) => {
             writeBlocks(currentBlocks.map((b, i) => (i === index ? updated : b)));
           });
         } else {
-          card.append(element("p", "field-help", "Line styling is coming soon."));
+          body.append(element("p", "field-help", "Line styling is coming soon."));
         }
 
         blocksList.append(card);
@@ -1316,7 +1307,7 @@ export class VisualEditor {
             if (!card) return;
             if (block.type === "text") {
               // Don't overwrite local unapplied draft while the user is editing this block.
-              if (card.classList.contains("is-dirty")) return;
+              if (card.querySelector(".block-card-body")?.classList.contains("is-dirty")) return;
               const textarea = card.querySelector<HTMLTextAreaElement>(".block-textarea");
               const fullText = (block.spans ?? []).map((s) => s.text).join("");
               if (textarea && document.activeElement !== textarea && textarea.value !== fullText) {

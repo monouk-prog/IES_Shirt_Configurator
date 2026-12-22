@@ -46,26 +46,31 @@ Inspected Blender-exported glTF v2 structure (`~8.3 MB`, no Draco/KTX2 extension
 - **Live JSON Editor:** Built-in editor pane for tweaking `shirt.json` in real time with instant 3D preview updates.
 
 ### 4.1.1 Visual Editor
-- **Colors:** Pickers, hex inputs, and expandable hue/saturation/lightness sliders for shirt and text colors.
-- **Placements:** Per-zone X/Y position fields, scale, a rotation slider, and a degree input. Positive Y moves up; negative Y moves down. Back department and program lines have independent text offsets using the same direction. Selecting a zone switches the preview camera.
-- **Lettering:** Editable chest, department/program, and sleeve text with font selection. Inter and Montserrat are bundled locally for consistent canvas rendering.
-- **Synchronization:** Visual edits update the JSON and preview together. Direct JSON edits, loaded projects, and resets update the controls. Schema errors pause the visual controls and preserve the last valid preview until corrected.
-- **Serialization:** Additional JSON fields survive visual edits.
-- **Model limitation:** Cuff color is saved in JSON and exports, but the supplied model has no separate cuff material for an independent preview.
+- **Design Details:** Required `class_name`, `design_name`, and `authors` start blank with greyed-out placeholder suggestions; missing fields trigger non-blocking warnings.
+- **Colors & Themes:** Unified left-opening inline color popover (`src/ui/colorPopover.ts`) with quick swatches, live preview swatch beside hex code, and `H / S / L` sliders across every color control. Top-bar theme switcher cycles **Studio**, **Paper**, and **Dark** (persisted in `localStorage`).
+- **Body Color Gradient:** Procedural 3D world-space shader (`polo-body-gradient-v4` in `src/scene/poloModel.ts`) immune to tiling UVs — supports up to **5 color stops**, a **multi-knob distribution slider** (`0–100%`), orientation presets/slider, and up to **2 extra oriented gradient layers** blended by opacity.
+- **Collar / Trim & Cuffs:** `colors.cuffs` has been removed completely (older JSON files containing it emit a non-blocking deprecation warning). Separate **Collar & Trim** coloring is shown as a disabled toggle labeled **Not implemented yet** pending a GLB material split.
+- **Unified Block-Based Artwork & Lettering:** All 4 areas share one collapsible block editor with **Spacing between blocks (px)**, `↑` / `↓` / `×` controls, and 3 add bars (**Add text box**, **Add image**, **Add line styling** — *Coming soon*).
+  - **Text box block:** Local draft preview + explicit **Apply to shirt** / **Discard** confirmation so typing never triggers 3D rebuilds. Supports alignment icons (`left`, `center`, `right`, `justify`), per-selection **bold**, **italic**, **color**, **size**, and **font** stored as structured JSON `spans`, plus **Offset & rotation**.
+  - **Image block:** Asset picker, scale, rotation, and offset nudge.
+- **Unified UV Zone Rules:** All 4 zones share `ZONE_PAD_RATIO = 0.06` inner safe-area clipping (no auto-resizing), fixed image base sizing independent of block count, and unified whole-zone `offset` / `scale` / `rotation` (`front_left_chest` enlarged to `0.442 × 0.51` / `1024 × 1184`). Overflowing content triggers non-blocking warnings in `Checks` and a dashed red border in **Bounds Debug**.
+- **Developer Mode:** Hidden by default under `More ▾ → Developer mode` (persisted in `localStorage`), revealing the `shirt.json` tab and **Bounds Debug** button.
+- **Synchronization:** Visual edits update JSON and preview together (skipping 3D decal rebuilds when only colors/gradient/meta change). Schema errors pause visual controls and preserve the last valid preview.
 
 ### 4.2 Validation (Non-Blocking Warnings)
-- Validates JSON syntax, schema types, and missing asset references.
+- Validates JSON syntax, schema types, required Design Details, legacy `colors.cuffs`, and missing asset references.
 - Emits **non-blocking warnings** (does not block preview or export) when:
-  - Any of the 4 mandatory competition zones is empty.
+  - Any of the 4 mandatory competition zones is empty or Design Details are blank.
   - Raster artwork is low resolution for print.
-  - A placement extends outside its safe print bounds.
+  - Content extends outside its padded safe print bounds (`overflowZones`).
+  - An uploaded older `shirt.json` still contains `colors.cuffs`.
 
 ### 4.3 3D Studio Viewer
-- Clean **light studio backdrop** with soft three-point lighting, `RoomEnvironment` PBR IBL (`PMREMGenerator`), `PCFShadowMap`, and `THREE.Timer` + `setAnimationLoop`.
-- Interactive `OrbitControls`, preset camera buttons aligned with wearer orientation (**Front**, **Back**, **Left Sleeve** (`+X`), **Right Sleeve** (`-X`), and **Bounds Debug**), plus a collapsible **Lighting** control for intensity and rotating the studio lights around the shirt.
+- Configurable studio backdrop matching the active theme (**Studio**, **Paper**, **Dark**) with soft ambient + directional three-point lighting, `RoomEnvironment` PBR IBL (`PMREMGenerator`), `PCFShadowMap`, and `THREE.Timer` + `setAnimationLoop`.
+- Interactive `OrbitControls`, preset camera buttons aligned with wearer orientation (**Front**, **Back**, **Left Sleeve** (`+X`), **Right Sleeve** (`-X`), and developer-only **Bounds Debug**), plus a collapsible **Scene** popover for **directional key light intensity**, **key light angle** (orbits only the key light), and **3D backdrop color**.
 
 ### 4.4 Export
-1. **Voting Mockup (`1_Mockup_For_Voting.png`):** High-res **2×2 grid** showing Front, Back, Left Sleeve, and Right Sleeve with a header containing the class/design name and color swatches.
+1. **Voting Mockup (`1_Mockup_For_Voting.png`):** High-res **2×2 grid** showing Front, Back, Left Sleeve, and Right Sleeve with a header containing the class/design name and color swatches (including active gradient stops; cuff swatch/footer removed).
 2. **Config + Assets Bundle (`.zip`):** Exports the current `shirt.json` and all referenced artwork assets so each class can submit their reproducible editable package.
 
 ---
@@ -81,7 +86,13 @@ Inspected Blender-exported glTF v2 structure (`~8.3 MB`, no Draco/KTX2 extension
   },
   "colors": {
     "body": "#F5F5F0",
-    "body_gradient": { "enabled": false, "stops": ["#1B2A4A"], "angle": 0 },
+    "body_gradient": {
+      "enabled": false,
+      "stops": ["#1B2A4A"],
+      "positions": [0, 100],
+      "angle": 0,
+      "layers": []
+    },
     "collar": "#1B2A4A",
     "placket": "#1B2A4A",
     "buttons": "#FFFFFF"
@@ -92,45 +103,82 @@ Inspected Blender-exported glTF v2 structure (`~8.3 MB`, no Draco/KTX2 extension
   },
   "placements": {
     "front_left_chest": {
-      "type": "image",
-      "asset": "assets/Institute_of_Technology_of_Cambodia_logo.png",
+      "gap": 24,
+      "blocks": [
+        {
+          "type": "image",
+          "asset": "assets/Institute_of_Technology_of_Cambodia_logo.png",
+          "offset": { "x": 0, "y": 0 },
+          "scale": 1.0,
+          "rotation": 0
+        }
+      ],
       "offset": { "x": 0, "y": 0 },
       "scale": 1.0,
       "rotation": 0
     },
     "back": {
-      "department_text": {
-        "text": "International Programme",
-        "font": "Montserrat, sans-serif",
-        "color": "#1B2A4A",
-        "size": 67,
-        "offset": { "x": 0, "y": 0 }
-      },
-      "program_text": {
-        "text": "Computer Science • Business • Engineering",
-        "font": "Inter, sans-serif",
-        "color": "#334155",
-        "size": 26,
-        "offset": { "x": 0, "y": 0 }
-      },
-      "asset": null
+      "gap": 28,
+      "blocks": [
+        {
+          "type": "text",
+          "align": "center",
+          "font": "Montserrat, sans-serif",
+          "color": "#1B2A4A",
+          "size": 67,
+          "spans": [{ "text": "International Programme", "bold": true }],
+          "offset": { "x": 0, "y": 0 }
+        },
+        {
+          "type": "text",
+          "align": "center",
+          "font": "Inter, sans-serif",
+          "color": "#334155",
+          "size": 26,
+          "spans": [{ "text": "Computer Science • Business • Engineering" }],
+          "offset": { "x": 0, "y": 0 }
+        }
+      ],
+      "offset": { "x": 0, "y": 0 },
+      "scale": 1.0,
+      "rotation": 0
     },
     "left_sleeve": {
-      "generation": "Gen 1",
-      "major": "CS",
-      "font": "Montserrat",
-      "color": "#1B2A4A",
-      "asset": null,
+      "gap": 16,
+      "blocks": [
+        {
+          "type": "text",
+          "align": "center",
+          "font": "Montserrat, sans-serif",
+          "color": "#1B2A4A",
+          "size": 52,
+          "spans": [
+            { "text": "Gen 1\n", "size": 48, "bold": true },
+            { "text": "CS", "size": 66, "bold": true }
+          ],
+          "offset": { "x": 0, "y": 0 }
+        }
+      ],
       "offset": { "x": 0, "y": 0 },
       "scale": 1.0,
       "rotation": 0
     },
     "right_sleeve": {
-      "generation": "Gen 1",
-      "major": "CS",
-      "font": "Montserrat",
-      "color": "#1B2A4A",
-      "asset": null,
+      "gap": 16,
+      "blocks": [
+        {
+          "type": "text",
+          "align": "center",
+          "font": "Montserrat, sans-serif",
+          "color": "#1B2A4A",
+          "size": 52,
+          "spans": [
+            { "text": "Gen 1\n", "size": 48, "bold": true },
+            { "text": "CS", "size": 66, "bold": true }
+          ],
+          "offset": { "x": 0, "y": 0 }
+        }
+      ],
       "offset": { "x": 0, "y": 0 },
       "scale": 1.0,
       "rotation": 0

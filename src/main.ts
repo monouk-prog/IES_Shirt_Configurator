@@ -7,6 +7,7 @@ import { loadPoloModel, type PoloModelHandle } from "./scene/poloModel";
 import { StudioScene, type CameraPreset } from "./scene/studio";
 import defaultLogoUrl from "./assets/Institute_of_Technology_of_Cambodia_logo.png";
 import { VisualEditor } from "./ui/visualEditor";
+import { createColorPopover } from "./ui/colorPopover";
 import "@fontsource/inter/latin-400.css";
 import "@fontsource/inter/latin-600.css";
 import "@fontsource/inter/latin-700.css";
@@ -38,6 +39,7 @@ let lastPlacementsKey = "";
 let assetsVersion = 0;
 let lastRenderedAssetsVersion = -1;
 let validationTimer = 0;
+let lastIssues: ValidationIssue[] = [];
 const assets = new Map<string, LoadedAsset>();
 let previewTimer = 0;
 const visualEditor = new VisualEditor(
@@ -123,10 +125,20 @@ function renderAssetList(): void {
 }
 
 function renderValidationIssues(issues: ValidationIssue[]): void {
+  lastIssues = issues;
+  const overflow = decalManager ? Array.from(decalManager.overflowZones) : [];
+  const allIssues: ValidationIssue[] = [
+    ...issues,
+    ...overflow.map((zone): ValidationIssue => ({
+      level: "warning",
+      path: `placements.${zone}`,
+      message: "Content extends past the safe print area and is clipped. Reduce size/scale or nudge inside the red Bounds Debug box.",
+    })),
+  ];
   validationListEl.innerHTML = "";
-  const errors = issues.filter((i) => i.level === "error").length;
-  const warnings = issues.filter((i) => i.level === "warning").length;
-  visualEditor.updateZoneIssues(issues);
+  const errors = allIssues.filter((i) => i.level === "error").length;
+  const warnings = allIssues.filter((i) => i.level === "warning").length;
+  visualEditor.updateZoneIssues(allIssues);
 
   validationDrawerEl.classList.toggle("has-errors", errors > 0);
   validationDrawerEl.classList.toggle("has-warnings", errors === 0 && warnings > 0);
@@ -142,7 +154,7 @@ function renderValidationIssues(issues: ValidationIssue[]): void {
     exportMockupBtn.title = "Export 2x2 high-res voting mockup PNG";
   }
 
-  if (issues.length === 0) {
+  if (allIssues.length === 0) {
     validationTitleEl.textContent = "Checks · Ready";
     const li = document.createElement("li");
     li.className = "issue issue-ok";
@@ -161,7 +173,7 @@ function renderValidationIssues(issues: ValidationIssue[]): void {
   if (warnings > 0) parts.push(`${warnings} warning${warnings > 1 ? "s" : ""}`);
   validationTitleEl.textContent = `Checks · ${parts.join(", ")}`;
   if (errors > 0) validationDrawerEl.open = true;
-  for (const issue of issues) {
+  for (const issue of allIssues) {
     const li = document.createElement("li");
     li.className = `issue issue-${issue.level}`;
     const badge = document.createElement("span");
@@ -201,6 +213,7 @@ function applyJson(fromVisualEditor = false): void {
       lastPlacementsKey = placementsKey;
       lastRenderedAssetsVersion = assetsVersion;
       decalManager?.update(currentConfig, assets);
+      renderValidationIssues(lastIssues);
     }, 150);
   }
 }
@@ -391,7 +404,7 @@ function wireUI(): void {
   type ThemeId = (typeof THEMES)[number]["id"];
 
   const themeBtn = document.getElementById("btn-theme-toggle") as HTMLButtonElement;
-  const bgPicker = document.getElementById("bg-color-picker") as HTMLInputElement;
+  const bgMount = document.getElementById("bg-color-mount") as HTMLElement;
   const bgOutput = document.getElementById("bg-color-value") as HTMLOutputElement;
   const intensityInput = document.getElementById("light-intensity") as HTMLInputElement;
   const intensityOutput = document.getElementById("light-intensity-value") as HTMLOutputElement;
@@ -416,9 +429,22 @@ function wireUI(): void {
     resetLightingBtn.hidden = changed.length === 0;
   };
 
+  const bgPopover = createColorPopover({
+    initialColor: "#E9EBEE",
+    label: "3D background color",
+    id: "bg-color-picker",
+    triggerClass: "compact-color-trigger",
+    onChange: (hex) => {
+      customBackdrop = hex.toUpperCase();
+      applyBackdrop(customBackdrop);
+      syncSceneBadge();
+    },
+  });
+  bgMount.replaceChildren(bgPopover.element);
+
   const applyBackdrop = (hex: string): void => {
     const upper = hex.toUpperCase();
-    bgPicker.value = hex.toLowerCase();
+    bgPopover.setValue(upper);
     bgOutput.value = upper;
     studio.setBackgroundColor(hex);
     viewportEl.style.background = hex;
@@ -464,11 +490,6 @@ function wireUI(): void {
   };
   intensityInput.addEventListener("input", syncLighting);
   angleInput.addEventListener("input", syncLighting);
-  bgPicker.addEventListener("input", () => {
-    customBackdrop = bgPicker.value.toUpperCase();
-    applyBackdrop(customBackdrop);
-    syncSceneBadge();
-  });
   resetLightingBtn.addEventListener("click", () => {
     intensityInput.value = "1";
     angleInput.value = "0";

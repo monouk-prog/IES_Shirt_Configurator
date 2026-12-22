@@ -1,0 +1,204 @@
+export interface ColorPopoverOptions {
+  initialColor: string;
+  label?: string;
+  triggerClass?: string;
+  id?: string;
+  onChange: (hex: string) => void;
+}
+
+export interface ColorPopoverHandle {
+  element: HTMLElement;
+  trigger: HTMLButtonElement;
+  getValue(): string;
+  setValue(hex: string): void;
+}
+
+const HEX_RE = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+
+const QUICK_PALETTE = [
+  "#1B2A4A", "#111827", "#FFFFFF", "#F5F5F0",
+  "#0F766E", "#B45309", "#DC2626", "#2563EB",
+  "#475569", "#166534", "#7C3AED", "#CA8A04",
+];
+
+function normalizedHex(value: string): string {
+  if (/^#[\da-f]{3}$/i.test(value)) {
+    return "#" + [...value.slice(1)].map((digit) => digit + digit).join("");
+  }
+  return value.slice(0, 7);
+}
+
+function hexToHsl(hex: string): number[] {
+  const rgb = [1, 3, 5].map((index) => parseInt(hex.slice(index, index + 2), 16) / 255);
+  const [red, green, blue] = rgb;
+  const max = Math.max(...rgb);
+  const min = Math.min(...rgb);
+  const delta = max - min;
+  const lightness = (max + min) / 2;
+  let hue = 0;
+  let saturation = 0;
+  if (delta !== 0) {
+    saturation = delta / (1 - Math.abs(2 * lightness - 1));
+    if (max === red) hue = ((green - blue) / delta) % 6;
+    else if (max === green) hue = (blue - red) / delta + 2;
+    else hue = (red - green) / delta + 4;
+  }
+  return [(hue * 60 + 360) % 360, saturation * 100, lightness * 100];
+}
+
+function hslToHex(hue: number, saturation: number, lightness: number): string {
+  const s = saturation / 100;
+  const l = lightness / 100;
+  const amplitude = s * Math.min(l, 1 - l);
+  const channels = [0, 8, 4].map((offset) => {
+    const segment = (offset + hue / 30) % 12;
+    const value = l - amplitude * Math.max(-1, Math.min(segment - 3, 9 - segment, 1));
+    return Math.round(value * 255).toString(16).padStart(2, "0");
+  });
+  return "#" + channels.join("").toUpperCase();
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  node.className = className;
+  node.textContent = text;
+  return node;
+}
+
+let activeCloseFn: (() => void) | null = null;
+let docListenerBound = false;
+
+function ensureGlobalCloseListener(): void {
+  if (docListenerBound) return;
+  docListenerBound = true;
+  document.addEventListener("click", () => {
+    if (activeCloseFn) {
+      activeCloseFn();
+      activeCloseFn = null;
+    }
+  });
+}
+
+export function createColorPopover(options: ColorPopoverOptions): ColorPopoverHandle {
+  ensureGlobalCloseListener();
+
+  let activeColor = normalizedHex(HEX_RE.test(options.initialColor) ? options.initialColor : "#1B2A4A").toUpperCase();
+  let hsl = hexToHsl(activeColor);
+
+  const wrap = el("div", "rich-color-popover-wrap");
+  const trigger = el("button", `rich-color-trigger ${options.triggerClass ?? ""}`.trim());
+  trigger.type = "button";
+  if (options.id) trigger.id = options.id;
+  trigger.title = options.label || "Pick color";
+  trigger.setAttribute("aria-label", options.label || "Pick color");
+  trigger.setAttribute("aria-expanded", "false");
+
+  const swatch = el("span", "rich-color-swatch");
+  swatch.style.backgroundColor = activeColor;
+  trigger.append(swatch);
+
+  const popover = el("div", "rich-color-popover");
+  popover.hidden = true;
+
+  const swatchGrid = el("div", "rich-swatch-grid");
+  const hexRow = el("div", "rich-popover-hex-row");
+  const popoverPreview = el("span", "rich-popover-preview");
+  popoverPreview.style.backgroundColor = activeColor;
+
+  const hexIn = el("input", "design-input hex-input rich-popover-hex");
+  hexIn.type = "text";
+  hexIn.value = activeColor;
+  hexIn.pattern = "#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})";
+  hexIn.spellcheck = false;
+  hexIn.setAttribute("aria-label", `${options.label || "Color"} hex code`);
+  hexRow.append(popoverPreview, hexIn);
+
+  const hslSliders: Array<{ slider: HTMLInputElement; out: HTMLOutputElement }> = [];
+
+  const syncVisuals = (hex: string, fromHsl = false): void => {
+    const upper = normalizedHex(HEX_RE.test(hex) ? hex : activeColor).toUpperCase();
+    activeColor = upper;
+    swatch.style.backgroundColor = upper;
+    popoverPreview.style.backgroundColor = upper;
+    if (document.activeElement !== hexIn) hexIn.value = upper;
+    if (!fromHsl) {
+      hsl = hexToHsl(upper);
+      hslSliders.forEach(({ slider, out }, i) => {
+        if (document.activeElement !== slider) slider.value = String(Math.round(hsl[i]));
+        out.value = `${Math.round(hsl[i])}${i === 0 ? "°" : "%"}`;
+      });
+    }
+  };
+
+  const commit = (hex: string, fromHsl = false): void => {
+    syncVisuals(hex, fromHsl);
+    options.onChange(activeColor);
+  };
+
+  for (const hex of QUICK_PALETTE) {
+    const sw = el("button", "rich-swatch-btn");
+    sw.type = "button";
+    sw.style.backgroundColor = hex;
+    sw.title = hex;
+    sw.setAttribute("aria-label", `Use color ${hex}`);
+    sw.addEventListener("click", () => commit(hex));
+    swatchGrid.append(sw);
+  }
+
+  hexIn.addEventListener("input", () => {
+    if (hexIn.value && hexIn.validity.valid) commit(hexIn.value);
+  });
+
+  const hslWrap = el("div", "rich-popover-hsl");
+  ["H", "S", "L"].forEach((ch, idx) => {
+    const row = el("label", "rich-hsl-row");
+    const slider = el("input", idx === 0 ? "color-hue" : "");
+    slider.type = "range";
+    slider.min = "0";
+    slider.max = idx === 0 ? "360" : "100";
+    slider.step = "1";
+    slider.value = String(Math.round(hsl[idx]));
+    const out = el("output", "", `${Math.round(hsl[idx])}${idx === 0 ? "°" : "%"}`);
+    slider.addEventListener("input", () => {
+      hsl[idx] = slider.valueAsNumber;
+      out.value = `${Math.round(hsl[idx])}${idx === 0 ? "°" : "%"}`;
+      commit(hslToHex(hsl[0], hsl[1], hsl[2]), true);
+    });
+    row.append(el("span", "", ch), slider, out);
+    hslWrap.append(row);
+    hslSliders.push({ slider, out });
+  });
+
+  popover.append(swatchGrid, hexRow, hslWrap);
+  wrap.append(trigger, popover);
+
+  const close = (): void => {
+    popover.hidden = true;
+    trigger.setAttribute("aria-expanded", "false");
+    if (activeCloseFn === close) activeCloseFn = null;
+  };
+
+  trigger.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const shouldOpen = popover.hidden;
+    if (activeCloseFn && activeCloseFn !== close) activeCloseFn();
+    popover.hidden = !shouldOpen;
+    trigger.setAttribute("aria-expanded", String(shouldOpen));
+    activeCloseFn = shouldOpen ? close : null;
+  });
+
+  popover.addEventListener("click", (event) => event.stopPropagation());
+  popover.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      close();
+      trigger.focus();
+    }
+  });
+
+  return {
+    element: wrap,
+    trigger,
+    getValue: () => activeColor,
+    setValue: (hex: string) => syncVisuals(hex, false),
+  };
+}
