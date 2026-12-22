@@ -47,12 +47,14 @@ Inspected Blender-exported glTF v2 structure (`~8.3 MB`, no Draco/KTX2 extension
 
 ### 4.1.1 Visual Editor
 - **Design Details:** Required `class_name`, `design_name`, and `authors` start blank with greyed-out placeholder suggestions; missing fields trigger non-blocking warnings.
-- **Colors & Themes:** Unified left-opening inline color popover (`src/ui/colorPopover.ts`) with quick swatches, live preview swatch beside hex code, and `H / S / L` sliders across every color control. Top-bar theme switcher cycles **Studio**, **Paper**, and **Dark** (persisted in `localStorage`).
-- **Body Color Gradient:** Procedural 3D world-space shader (`polo-body-gradient-v4` in `src/scene/poloModel.ts`) immune to tiling UVs — supports up to **5 color stops**, a **multi-knob distribution slider** (`0–100%`), orientation presets/slider, and up to **2 extra oriented gradient layers** blended by opacity.
+- **Colors & Themes:** Unified color popover (`src/ui/colorPopover.ts`) portaled to `document.body` (`position: fixed; z-index: 1000`, viewport-clamped so scroll containers and the 3D viewport never clip it) with quick swatches, live preview swatch beside hex code, and `H / S / L` sliders with inline decimal inputs. Top-bar theme switcher cycles **Studio**, **Paper**, and **Dark** (persisted in `localStorage`).
+- **Body Color Gradient:** Procedural 3D world-space shader (`polo-body-gradient-lines-v7` in `src/scene/poloModel.ts`) immune to tiling UVs — supports up to **5 color stops**, a **multi-knob distribution slider** (`0–100%`), orientation presets/slider, and up to **2 extra oriented gradient layers** blended by opacity.
+- **Line Styling:** Dedicated top-level collapsible section (separate from **Artwork & Lettering**) with 2×2 target tabs (**Body**, **Collar** *Coming soon*, **Left Trim**, **Right Trim**). Each line has independent `color`, `thickness`, `height`, `rotation` (roll), and `pitch` (front/back tilt) sliders with inline decimal inputs (`polo-body-gradient-lines-v7` on body, `polo-trim-lines-v3` on `hard_FRONT_1193789*`). **Left Trim** and **Right Trim** wrap around each sleeve and clip where they meet the torso (`p3.x > 0.22` / `p3.x < -0.22`). Calibrated defaults: Left Trim `0.5% / 23% / −52° / −1°`, Right Trim `0.5% / 21% / 49° / −1°`. **Collar** lines are disabled pending a dedicated collar UV/mesh in Blender.
 - **Collar / Trim & Cuffs:** `colors.cuffs` has been removed completely (older JSON files containing it emit a non-blocking deprecation warning). Separate **Collar & Trim** coloring is shown as a disabled toggle labeled **Not implemented yet** pending a GLB material split.
-- **Unified Block-Based Artwork & Lettering:** All 4 areas share one collapsible block editor with **Spacing between blocks (px)**, `↑` / `↓` / `×` controls, and 3 add bars (**Add text box**, **Add image**, **Add line styling** — *Coming soon*).
+- **Unified Block-Based Artwork & Lettering:** All 4 areas share one collapsible block editor with **Spacing between blocks (px)**, `↑` / `↓` / `×` controls, and 2 add bars (**Add text box**, **Add image**).
   - **Text box block:** Local draft preview + explicit **Apply to shirt** / **Discard** confirmation so typing never triggers 3D rebuilds. Supports alignment icons (`left`, `center`, `right`, `justify`), per-selection **bold**, **italic**, **color**, **size**, and **font** stored as structured JSON `spans`, plus **Offset & rotation**.
   - **Image block:** Asset picker, scale, rotation, and offset nudge.
+- **Inline Decimal Inputs:** Every slider across the visual editor, color popovers, and **Scene** popover pairs with a compact hairline numeric input (`.slider-num-wrap`, `step="any"`) allowing exact decimal entry without fighting active drags.
 - **Unified UV Zone Rules:** All 4 zones share `ZONE_PAD_RATIO = 0.06` inner safe-area clipping (no auto-resizing), fixed image base sizing independent of block count, and unified whole-zone `offset` / `scale` / `rotation` (`front_left_chest` enlarged to `0.442 × 0.51` / `1024 × 1184`). Overflowing content triggers non-blocking warnings in `Checks` and a dashed red border in **Bounds Debug**.
 - **Developer Mode:** Hidden by default under `More ▾ → Developer mode` (persisted in `localStorage`), revealing the `shirt.json` tab and **Bounds Debug** button.
 - **Synchronization:** Visual edits update JSON and preview together (skipping 3D decal rebuilds when only colors/gradient/meta change). Schema errors pause visual controls and preserve the last valid preview.
@@ -99,7 +101,17 @@ Inspected Blender-exported glTF v2 structure (`~8.3 MB`, no Draco/KTX2 extension
   },
   "patterns": {
     "collar_stripes": { "enabled": false, "colors": ["#FFFFFF"], "width": 6 },
-    "cuff_stripes": { "enabled": false, "colors": ["#FFFFFF"], "width": 6 }
+    "cuff_stripes": { "enabled": false, "colors": ["#FFFFFF"], "width": 6 },
+    "lines": [
+      {
+        "target": "left_trim",
+        "color": "#FFFFFF",
+        "thickness": 0.5,
+        "height": 23,
+        "rotation": -52,
+        "pitch": -1
+      }
+    ]
   },
   "placements": {
     "front_left_chest": {
