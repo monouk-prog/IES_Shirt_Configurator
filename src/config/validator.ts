@@ -69,10 +69,27 @@ function validateStructure(document: Record<string, unknown>, issues: Validation
     if (zone === "front_left_chest" && type !== undefined && !["image", "text", "both"].includes(String(type))) {
       issues.push({ level: "error", path: `${path}.type`, message: "Choose image, text, or both." });
     }
-    for (const number of ["scale", "rotation", "size"]) check(`${path}.${number}`, "number");
+    for (const number of ["scale", "rotation", "size", "gap"]) check(`${path}.${number}`, "number");
     check(`${path}.offset`, "mapping", true);
     check(`${path}.offset.x`, "number");
     check(`${path}.offset.y`, "number");
+    const blocks = valueAt(`${path}.blocks`);
+    if (blocks !== undefined) {
+      if (!Array.isArray(blocks)) {
+        issues.push({ level: "error", path: `${path}.blocks`, message: "Expected an array of content blocks." });
+      } else {
+        blocks.forEach((block, i) => {
+          if (!block || typeof block !== "object" || Array.isArray(block)) {
+            issues.push({ level: "error", path: `${path}.blocks[${i}]`, message: "Expected a block object." });
+            return;
+          }
+          const bType = (block as Record<string, unknown>).type;
+          if (!["text", "image", "line"].includes(String(bType))) {
+            issues.push({ level: "error", path: `${path}.blocks[${i}].type`, message: "Block type must be text, image, or line." });
+          }
+        });
+      }
+    }
     for (const positive of ["scale", "size"]) {
       const value = valueAt(`${path}.${positive}`);
       if (typeof value === "number" && value <= 0) issues.push({ level: "error", path: `${path}.${positive}`, message: "Use a number greater than zero." });
@@ -247,23 +264,77 @@ export function parseAndValidateJson(
       message: "No 'placements' section defined. All 4 mandatory zones are empty.",
     });
   } else {
-    // 1. Front Left Chest
-    const chest = placements.front_left_chest;
-    if (!chest) {
-      issues.push({
-        level: "warning",
-        path: "placements.front_left_chest",
-        message: "Missing mandatory Front Left Chest university logo.",
+    const validateBlockZone = (
+      zoneKey: "front_left_chest" | "back" | "left_sleeve" | "right_sleeve",
+      label: string,
+      minWidth: number,
+    ): boolean => {
+      const zone = placements[zoneKey];
+      if (!zone || !Array.isArray(zone.blocks)) return false;
+
+      let hasContent = false;
+      zone.blocks.forEach((block, i) => {
+        if (block.type === "text") {
+          const text = Array.isArray(block.spans) ? block.spans.map((s) => s.text || "").join("") : "";
+          if (text.trim()) hasContent = true;
+        } else if (block.type === "image") {
+          if (block.asset) {
+            const key = normalizeAssetPath(block.asset);
+            const asset = resolveAsset(assets, block.asset);
+            if (!asset) {
+              issues.push({
+                level: "warning",
+                path: `placements.${zoneKey}.blocks[${i}].asset`,
+                message: `Asset not found: "${block.asset}". Upload it via Open ZIP or + Add Image.`,
+              });
+            } else {
+              hasContent = true;
+              if (!key.toLowerCase().endsWith(".svg") && asset.width < minWidth) {
+                issues.push({
+                  level: "warning",
+                  path: `placements.${zoneKey}.blocks[${i}].asset`,
+                  message: `Low-res raster image (${asset.width}×${asset.height}px). SVG or ≥${minWidth}px PNG recommended.`,
+                });
+              }
+            }
+          }
+        }
       });
-    } else {
-      if (chest.asset) {
+
+      if (!hasContent) {
+        issues.push({
+          level: "warning",
+          path: `placements.${zoneKey}`,
+          message: `Mandatory ${label} area is empty. Add a text box or image.`,
+        });
+      }
+      if (zone.scale !== undefined && (zone.scale < 0.2 || zone.scale > 2.2)) {
+        issues.push({
+          level: "warning",
+          path: `placements.${zoneKey}.scale`,
+          message: `Scale ${zone.scale} may push ${label} outside safe print bounds.`,
+        });
+      }
+      return true;
+    };
+
+    // 1. Front Left Chest
+    if (!validateBlockZone("front_left_chest", "Front Left Chest", 300)) {
+      const chest = placements.front_left_chest;
+      if (!chest) {
+        issues.push({
+          level: "warning",
+          path: "placements.front_left_chest",
+          message: "Missing mandatory Front Left Chest university logo.",
+        });
+      } else if (chest.asset) {
         const key = normalizeAssetPath(chest.asset);
         const asset = resolveAsset(assets, chest.asset);
         if (!asset) {
           issues.push({
             level: "warning",
             path: "placements.front_left_chest.asset",
-            message: `Asset not found: "${chest.asset}". Upload it via Load Folder/ZIP or + Add Image.`,
+            message: `Asset not found: "${chest.asset}". Upload it via Open ZIP or + Add Image.`,
           });
         } else if (!key.toLowerCase().endsWith(".svg") && asset.width < 300) {
           issues.push({
@@ -272,94 +343,58 @@ export function parseAndValidateJson(
             message: `Low-res raster logo (${asset.width}×${asset.height}px). SVG or ≥300px PNG recommended.`,
           });
         }
-      } else if (chest.type === "image" || chest.type === "both") {
-        issues.push({
-          level: "warning",
-          path: "placements.front_left_chest.asset",
-          message: "Front Left Chest logo asset is empty.",
-        });
-      }
-      if (chest.scale !== undefined && (chest.scale < 0.2 || chest.scale > 2.2)) {
-        issues.push({
-          level: "warning",
-          path: "placements.front_left_chest.scale",
-          message: `Scale ${chest.scale} may push the chest logo outside safe print bounds.`,
-        });
       }
     }
 
     // 2. Back
-    const back = placements.back;
-    if (!back) {
-      issues.push({
-        level: "warning",
-        path: "placements.back",
-        message: "Missing mandatory Back department & program text.",
-      });
-    } else {
-      if (!back.department_text?.text?.trim()) {
+    if (!validateBlockZone("back", "Back", 1200)) {
+      const back = placements.back;
+      if (!back) {
         issues.push({
           level: "warning",
-          path: "placements.back.department_text.text",
-          message: "Back department name is empty.",
+          path: "placements.back",
+          message: "Missing mandatory Back department & program text.",
         });
-      }
-      if (!back.program_text?.text?.trim()) {
-        issues.push({
-          level: "warning",
-          path: "placements.back.program_text.text",
-          message: "Back program & majors text is empty.",
-        });
-      }
-      if (back.asset) {
-        const key = normalizeAssetPath(back.asset);
-        const asset = resolveAsset(assets, back.asset);
-        if (!asset) {
+      } else {
+        if (!back.department_text?.text?.trim()) {
           issues.push({
             level: "warning",
-            path: "placements.back.asset",
-            message: `Back asset not found: "${back.asset}".`,
+            path: "placements.back.department_text.text",
+            message: "Back department name is empty.",
           });
-        } else if (!key.toLowerCase().endsWith(".svg") && asset.width < 1200) {
+        }
+        if (!back.program_text?.text?.trim()) {
           issues.push({
             level: "warning",
-            path: "placements.back.asset",
-            message: `Back graphic is ${asset.width}px wide. Competition recommends vector or 300 DPI (~3000px).`,
+            path: "placements.back.program_text.text",
+            message: "Back program & majors text is empty.",
           });
         }
       }
     }
 
     // 3. Left Sleeve
-    const ls = placements.left_sleeve;
-    if (!ls || (!ls.generation?.trim() && !ls.major?.trim() && !ls.asset)) {
-      issues.push({
-        level: "warning",
-        path: "placements.left_sleeve",
-        message: "Missing mandatory Left Sleeve generation & major abbreviation.",
-      });
-    } else if (ls.asset && !resolveAsset(assets, ls.asset)) {
-      issues.push({
-        level: "warning",
-        path: "placements.left_sleeve.asset",
-        message: `Left sleeve asset not found: "${ls.asset}".`,
-      });
+    if (!validateBlockZone("left_sleeve", "Left Sleeve", 300)) {
+      const ls = placements.left_sleeve;
+      if (!ls || (!ls.generation?.trim() && !ls.major?.trim() && !ls.asset)) {
+        issues.push({
+          level: "warning",
+          path: "placements.left_sleeve",
+          message: "Missing mandatory Left Sleeve generation & major abbreviation.",
+        });
+      }
     }
 
     // 4. Right Sleeve
-    const rs = placements.right_sleeve;
-    if (!rs || (!rs.generation?.trim() && !rs.major?.trim() && !rs.asset)) {
-      issues.push({
-        level: "warning",
-        path: "placements.right_sleeve",
-        message: "Missing mandatory Right Sleeve generation & major abbreviation.",
-      });
-    } else if (rs.asset && !resolveAsset(assets, rs.asset)) {
-      issues.push({
-        level: "warning",
-        path: "placements.right_sleeve.asset",
-        message: `Right sleeve asset not found: "${rs.asset}".`,
-      });
+    if (!validateBlockZone("right_sleeve", "Right Sleeve", 300)) {
+      const rs = placements.right_sleeve;
+      if (!rs || (!rs.generation?.trim() && !rs.major?.trim() && !rs.asset)) {
+        issues.push({
+          level: "warning",
+          path: "placements.right_sleeve",
+          message: "Missing mandatory Right Sleeve generation & major abbreviation.",
+        });
+      }
     }
   }
 

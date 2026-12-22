@@ -1,7 +1,26 @@
-import type { GradientLayer, LoadedAsset, ShirtConfig, ValidationIssue } from "../config/schema";
+import type {
+  GradientLayer,
+  ImageBlock,
+  LoadedAsset,
+  ShirtConfig,
+  TextAlign,
+  TextBlock,
+  TextSpan,
+  ValidationIssue,
+  ZoneBlock,
+} from "../config/schema";
 import type { CameraPreset } from "../scene/studio";
 
-type FieldValue = string | number | boolean | string[] | number[] | GradientLayer[] | { x: number; y: number } | null;
+type FieldValue =
+  | string
+  | number
+  | boolean
+  | string[]
+  | number[]
+  | GradientLayer[]
+  | ZoneBlock[]
+  | { x: number; y: number }
+  | null;
 type ConfigMapping = Record<string, unknown>;
 
 interface FieldBinding {
@@ -18,6 +37,136 @@ const FONT_OPTIONS = [
   ["Times New Roman", '"Times New Roman", serif'],
   ["Courier New", '"Courier New", monospace'],
 ] as const;
+
+function spansEqualStyle(a: TextSpan, b: TextSpan): boolean {
+  return (
+    a.color === b.color &&
+    a.size === b.size &&
+    Boolean(a.bold) === Boolean(b.bold) &&
+    Boolean(a.italic) === Boolean(b.italic) &&
+    a.font === b.font
+  );
+}
+
+function normalizeSpans(spans: TextSpan[]): TextSpan[] {
+  const merged: TextSpan[] = [];
+  for (const raw of spans) {
+    if (!raw.text) continue;
+    const span: TextSpan = { ...raw };
+    const prev = merged[merged.length - 1];
+    if (prev && spansEqualStyle(prev, span)) {
+      prev.text += span.text;
+    } else {
+      merged.push(span);
+    }
+  }
+  return merged.length > 0 ? merged : [{ text: "" }];
+}
+
+function applyStyleToRange(
+  spans: TextSpan[],
+  start: number,
+  end: number,
+  patch: Partial<Omit<TextSpan, "text">>,
+): TextSpan[] {
+  const out: TextSpan[] = [];
+  let cursor = 0;
+  for (const span of spans) {
+    const len = span.text.length;
+    const spanStart = cursor;
+    const spanEnd = cursor + len;
+    cursor = spanEnd;
+    if (spanEnd <= start || spanStart >= end) {
+      out.push(span);
+      continue;
+    }
+    if (spanStart < start) {
+      out.push({ ...span, text: span.text.slice(0, start - spanStart) });
+    }
+    const midStart = Math.max(0, start - spanStart);
+    const midEnd = Math.min(len, end - spanStart);
+    out.push({ ...span, ...patch, text: span.text.slice(midStart, midEnd) });
+    if (spanEnd > end) {
+      out.push({ ...span, text: span.text.slice(end - spanStart) });
+    }
+  }
+  return normalizeSpans(out);
+}
+
+function updateSpansForTextChange(oldSpans: TextSpan[], newText: string): TextSpan[] {
+  const safeSpans = oldSpans.length > 0 ? oldSpans : [{ text: "" }];
+  const oldText = safeSpans.map((s) => s.text).join("");
+  if (oldText === newText) return safeSpans;
+
+  let prefix = 0;
+  const minLen = Math.min(oldText.length, newText.length);
+  while (prefix < minLen && oldText[prefix] === newText[prefix]) prefix++;
+
+  let suffix = 0;
+  while (
+    suffix < oldText.length - prefix &&
+    suffix < newText.length - prefix &&
+    oldText[oldText.length - 1 - suffix] === newText[newText.length - 1 - suffix]
+  ) {
+    suffix++;
+  }
+
+  const removeEnd = oldText.length - suffix;
+  const inserted = newText.slice(prefix, newText.length - suffix);
+
+  // Pick the style of the span at the insertion point so new characters/newlines inherit nicely
+  let cursor = 0;
+  let inheritStyle: Omit<TextSpan, "text"> = {};
+  for (const s of safeSpans) {
+    const start = cursor;
+    const end = cursor + s.text.length;
+    if (prefix <= end) {
+      const { text: _t, ...rest } = s;
+      inheritStyle = rest;
+      break;
+    }
+    if (start < end) {
+      const { text: _t, ...rest } = s;
+      inheritStyle = rest;
+    }
+    cursor = end;
+  }
+
+  const out: TextSpan[] = [];
+  cursor = 0;
+  let insertedDone = false;
+
+  for (const s of safeSpans) {
+    const start = cursor;
+    const end = cursor + s.text.length;
+    cursor = end;
+    const { text: _t, ...style } = s;
+
+    if (end < prefix) {
+      out.push(s);
+    } else if (start > removeEnd) {
+      if (!insertedDone && inserted) {
+        out.push({ ...inheritStyle, text: inserted });
+        insertedDone = true;
+      }
+      out.push(s);
+    } else {
+      const before = start < prefix ? s.text.slice(0, prefix - start) : "";
+      const after = end > removeEnd ? s.text.slice(removeEnd - start) : "";
+      if (before) out.push({ ...style, text: before });
+      if (!insertedDone && inserted) {
+        out.push({ ...inheritStyle, text: inserted });
+        insertedDone = true;
+      }
+      if (after) out.push({ ...style, text: after });
+    }
+  }
+
+  if (!insertedDone && inserted) {
+    out.push({ ...inheritStyle, text: inserted });
+  }
+  return normalizeSpans(out);
+}
 
 function isMapping(value: unknown): value is ConfigMapping {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -83,6 +232,7 @@ export class VisualEditor {
   private readonly statusText = document.getElementById("visual-editor-status-text") as HTMLElement;
   private readonly bindings: FieldBinding[] = [];
   private readonly assetSelects: HTMLSelectElement[] = [];
+  private readonly latestAssets = new Map<string, LoadedAsset>();
   private readonly zoneStatusEls = new Map<string, HTMLElement>();
   private readonly zoneButtonDots = new Map<string, HTMLElement>();
 
@@ -136,13 +286,22 @@ export class VisualEditor {
   }
 
   updateAssets(assets: Map<string, LoadedAsset>): void {
+    this.latestAssets.clear();
+    for (const [k, v] of assets) this.latestAssets.set(k, v);
     for (const select of this.assetSelects) {
-      const previous = select.value;
-      select.replaceChildren(new Option("No image", ""));
-      for (const path of assets.keys()) select.add(new Option(path.split("/").pop() || path, path));
-      if (previous && !assets.has(previous)) select.add(new Option(`${previous} (referenced in JSON)`, previous));
-      select.value = previous;
+      this.populateAssetSelect(select, select.value);
     }
+  }
+
+  private populateAssetSelect(select: HTMLSelectElement, currentValue: string): void {
+    select.replaceChildren(new Option("No image", ""));
+    for (const path of this.latestAssets.keys()) {
+      select.add(new Option(path.split("/").pop() || path, path));
+    }
+    if (currentValue && !this.latestAssets.has(currentValue)) {
+      select.add(new Option(`${currentValue} (referenced in JSON)`, currentValue));
+    }
+    select.value = currentValue;
   }
 
   private write(path: string, value: FieldValue): void {
@@ -251,22 +410,6 @@ export class VisualEditor {
       if (document.activeElement !== input && input.value !== value) input.value = value;
     } });
     return input;
-  }
-
-  private selectField(parent: HTMLElement, title: string, path: string, options: readonly (readonly [string, string])[], fallback: string, nullable = false): HTMLSelectElement {
-    const { row, id } = this.labeledField(parent, title, path);
-    const select = element("select", "design-input");
-    select.id = id;
-    for (const [label, value] of options) select.add(new Option(label, value));
-    select.addEventListener("change", () => this.write(path, nullable && !select.value ? null : select.value));
-    row.append(select);
-    this.bindings.push({ sync: (config) => {
-      const value = String(getValue(config, path, fallback) ?? "");
-      if (!Array.from(select.options).some((option) => option.value === value)) select.add(new Option(value, value));
-      select.value = value;
-      if (path.endsWith(".font")) select.style.fontFamily = value;
-    } });
-    return select;
   }
 
   private colorField(parent: HTMLElement, title: string, path: string, fallback: string): void {
@@ -418,11 +561,6 @@ export class VisualEditor {
       ]);
     });
     body.append(reset);
-  }
-
-  private assetField(parent: HTMLElement, path: string): void {
-    const select = this.selectField(parent, "Artwork", `${path}.asset`, [["No image", ""]], "", true);
-    this.assetSelects.push(select);
   }
 
   private buildDesignDetails(): void {
@@ -1001,45 +1139,11 @@ export class VisualEditor {
       content.append(panel);
       panels.push(panel);
       const path = `placements.${key}`;
-      if (key === "front_left_chest") {
-        const type = this.selectField(panel, "Show on chest", `${path}.type`, [["Logo only", "image"], ["Text only", "text"], ["Logo & text", "both"]], "image");
-        this.assetField(panel, path);
-        const textFields = element("div", "text-fields");
-        panel.append(textFields);
-        this.textField(textFields, "Chest text", `${path}.text`);
-        this.selectField(textFields, "Font", `${path}.font`, FONT_OPTIONS, "Inter, sans-serif");
-        this.numberField(textFields, "Text size (px)", `${path}.size`, 84, 1, 500, "any");
-        this.colorField(textFields, "Text color", `${path}.color`, "#1B2A4A");
-        this.bindings.push({ sync: () => { textFields.hidden = type.value === "image"; } });
-      } else if (key === "back") {
-        for (const [field, fieldTitle, size, font] of [
-          ["department_text", "Department name", 67, "Montserrat, sans-serif"],
-          ["program_text", "Program & majors", 26, "Inter, sans-serif"],
-        ] as const) {
-          const card = element("div", "control-card");
-          card.append(element("h4", "card-subheading", fieldTitle));
-          this.textField(card, "Text", `${path}.${field}.text`);
-          this.selectField(card, "Font", `${path}.${field}.font`, FONT_OPTIONS, font);
-          this.numberField(card, "Text size (px)", `${path}.${field}.size`, size, 1, 500, "any");
-          this.colorField(card, "Text color", `${path}.${field}.color`, "#1B2A4A");
-          this.offsets(card, `${path}.${field}`, field === "program_text");
-          panel.append(card);
-        }
-        const graphicCard = element("div", "control-card");
-        graphicCard.append(element("h4", "card-subheading", "Back graphic (optional)"));
-        this.assetField(graphicCard, path);
-        panel.append(graphicCard);
-      } else {
-        this.textField(panel, "Generation", `${path}.generation`);
-        this.textField(panel, "Major abbreviation", `${path}.major`);
-        this.selectField(panel, "Font", `${path}.font`, FONT_OPTIONS, "Montserrat, sans-serif");
-        this.colorField(panel, "Text color", `${path}.color`, "#1B2A4A");
-        this.assetField(panel, path);
-      }
+      this.buildBlockZone(panel, path, key);
       this.transformFields(
         panel,
         path,
-        key === "back" ? "Moves all back text and artwork together." : undefined,
+        "Moves all blocks in this area together.",
       );
       select.addEventListener("change", () => {
         if (select.value === key) this.onCamera(camera);
@@ -1049,5 +1153,613 @@ export class VisualEditor {
     select.addEventListener("change", () => {
       for (const panel of panels) panel.hidden = panel.dataset.zone !== select.value;
     });
+  }
+
+  private buildBlockZone(panel: HTMLElement, path: string, zoneKey: string): void {
+    const gapRow = element("label", "block-gap-row");
+    gapRow.htmlFor = `field-${zoneKey}-gap`;
+    const gapLabel = element("span", "field-label", "Spacing between blocks (px)");
+    const gapInput = element("input", "design-input block-gap-input");
+    gapInput.type = "number";
+    gapInput.id = gapRow.htmlFor;
+    gapInput.min = "0";
+    gapInput.max = "200";
+    gapInput.step = "2";
+    gapRow.append(gapLabel, gapInput);
+    panel.append(gapRow);
+
+    const blocksList = element("div", "blocks-list");
+    panel.append(blocksList);
+
+    const emptyHint = element("p", "blocks-empty", "This area is empty. Use the buttons below to add content.");
+    panel.append(emptyHint);
+
+    // Three shared add bars for every area
+    const addBars = element("div", "block-add-bars");
+    const addTextBtn = element("button", "block-add-btn", "+ Add text box");
+    addTextBtn.type = "button";
+    const addImageBtn = element("button", "block-add-btn", "+ Add image");
+    addImageBtn.type = "button";
+    const addLineBtn = element("button", "block-add-btn is-coming-soon");
+    addLineBtn.type = "button";
+    addLineBtn.append(element("span", "", "+ Add line styling"), element("span", "status-chip-pending", "Coming soon"));
+    addLineBtn.disabled = true;
+    addBars.append(addTextBtn, addImageBtn, addLineBtn);
+    panel.append(addBars);
+
+    let currentBlocks: ZoneBlock[] = [];
+    let renderedSig = "";
+
+    const writeBlocks = (next: ZoneBlock[]): void => {
+      currentBlocks = next;
+      this.write(`${path}.blocks`, next);
+    };
+
+    const structureSignature = (blocks: ZoneBlock[]): string =>
+      blocks.map((b) => b.type).join(",");
+
+    const renderBlockCards = (blocks: ZoneBlock[]): void => {
+      renderedSig = structureSignature(blocks);
+      // Remove previously registered selects belonging to this list
+      for (let i = this.assetSelects.length - 1; i >= 0; i--) {
+        if (blocksList.contains(this.assetSelects[i])) this.assetSelects.splice(i, 1);
+      }
+      blocksList.replaceChildren();
+      emptyHint.hidden = blocks.length > 0;
+      gapRow.hidden = blocks.length < 2;
+
+      blocks.forEach((block, index) => {
+        const card = element("div", "block-card");
+        card.dataset.blockIndex = String(index);
+        card.dataset.blockType = block.type;
+
+        const header = element("div", "block-card-header");
+        const title = block.type === "text" ? "Text box" : block.type === "image" ? "Image" : "Line styling";
+        header.append(element("span", "block-card-title", `${index + 1}. ${title}`));
+
+        const actions = element("div", "block-card-actions");
+        const upBtn = element("button", "block-icon-btn", "↑");
+        upBtn.type = "button";
+        upBtn.title = "Move up";
+        upBtn.disabled = index === 0;
+        upBtn.addEventListener("click", () => {
+          if (index === 0) return;
+          const next = currentBlocks.slice();
+          [next[index - 1], next[index]] = [next[index], next[index - 1]];
+          writeBlocks(next);
+        });
+
+        const downBtn = element("button", "block-icon-btn", "↓");
+        downBtn.type = "button";
+        downBtn.title = "Move down";
+        downBtn.disabled = index === blocks.length - 1;
+        downBtn.addEventListener("click", () => {
+          if (index >= currentBlocks.length - 1) return;
+          const next = currentBlocks.slice();
+          [next[index], next[index + 1]] = [next[index + 1], next[index]];
+          writeBlocks(next);
+        });
+
+        const removeBtn = element("button", "block-icon-btn is-remove", "×");
+        removeBtn.type = "button";
+        removeBtn.title = "Remove block";
+        removeBtn.addEventListener("click", () => {
+          writeBlocks(currentBlocks.filter((_, i) => i !== index));
+        });
+
+        actions.append(upBtn, downBtn, removeBtn);
+        header.append(actions);
+        card.append(header);
+
+        if (block.type === "text") {
+          this.buildTextBlockControls(card, block, () => currentBlocks[index] as TextBlock, (updated) => {
+            writeBlocks(currentBlocks.map((b, i) => (i === index ? updated : b)));
+          });
+        } else if (block.type === "image") {
+          this.buildImageBlockControls(card, block, () => currentBlocks[index] as ImageBlock, (updated) => {
+            writeBlocks(currentBlocks.map((b, i) => (i === index ? updated : b)));
+          });
+        } else {
+          card.append(element("p", "field-help", "Line styling is coming soon."));
+        }
+
+        blocksList.append(card);
+      });
+    };
+
+    gapInput.addEventListener("input", () => {
+      if (gapInput.value !== "" && gapInput.validity.valid && Number.isFinite(gapInput.valueAsNumber)) {
+        this.write(`${path}.gap`, gapInput.valueAsNumber);
+      }
+    });
+
+    addTextBtn.addEventListener("click", () => {
+      const nextBlock: TextBlock = {
+        type: "text",
+        align: "center",
+        font: "Inter, sans-serif",
+        color: "#1B2A4A",
+        size: 40,
+        spans: [{ text: "New text" }],
+        offset: { x: 0, y: 0 },
+      };
+      writeBlocks([...currentBlocks, nextBlock]);
+    });
+
+    addImageBtn.addEventListener("click", () => {
+      const firstAsset = this.latestAssets.keys().next().value ?? null;
+      const nextBlock: ImageBlock = {
+        type: "image",
+        asset: firstAsset,
+        scale: 1,
+        rotation: 0,
+        offset: { x: 0, y: 0 },
+      };
+      writeBlocks([...currentBlocks, nextBlock]);
+    });
+
+    this.bindings.push({
+      sync: (config) => {
+        const rawGap = Number(getValue(config, `${path}.gap`, 20));
+        if (document.activeElement !== gapInput) gapInput.value = String(Number.isFinite(rawGap) ? rawGap : 20);
+
+        const rawBlocks = getValue(config, `${path}.blocks`, null);
+        const blocks: ZoneBlock[] = Array.isArray(rawBlocks) ? rawBlocks as ZoneBlock[] : [];
+        currentBlocks = blocks;
+
+        if (structureSignature(blocks) !== renderedSig || blocks.length !== blocksList.children.length) {
+          renderBlockCards(blocks);
+        } else {
+          // Update existing block cards in place to avoid stalling active inputs/sliders
+          blocks.forEach((block, i) => {
+            const card = blocksList.children[i] as HTMLElement | undefined;
+            if (!card) return;
+            if (block.type === "text") {
+              // Don't overwrite local unapplied draft while the user is editing this block.
+              if (card.classList.contains("is-dirty")) return;
+              const textarea = card.querySelector<HTMLTextAreaElement>(".block-textarea");
+              const fullText = (block.spans ?? []).map((s) => s.text).join("");
+              if (textarea && document.activeElement !== textarea && textarea.value !== fullText) {
+                textarea.value = fullText;
+              }
+              const preview = card.querySelector<HTMLElement>(".rich-text-preview");
+              if (preview) this.renderRichPreview(preview, block);
+            } else if (block.type === "image") {
+              const sel = card.querySelector<HTMLSelectElement>(".block-asset-select");
+              if (sel && document.activeElement !== sel && sel.value !== (block.asset ?? "")) {
+                this.populateAssetSelect(sel, block.asset ?? "");
+              }
+              const scaleIn = card.querySelector<HTMLInputElement>(".block-img-scale");
+              if (scaleIn && document.activeElement !== scaleIn) scaleIn.value = String(block.scale ?? 1);
+              const rotIn = card.querySelector<HTMLInputElement>(".block-img-rot");
+              if (rotIn && document.activeElement !== rotIn) rotIn.value = String(block.rotation ?? 0);
+            }
+          });
+        }
+      },
+    });
+  }
+
+  private renderRichPreview(container: HTMLElement, block: TextBlock): void {
+    container.replaceChildren();
+    container.style.textAlign = block.align ?? "center";
+    const baseFont = block.font || "Inter, sans-serif";
+    const baseColor = block.color || "#1B2A4A";
+    const baseSize = block.size ?? 40;
+    const text = (block.spans ?? []).map((s) => s.text).join("");
+    if (!text.trim()) {
+      container.append(element("span", "rich-preview-empty", "Preview appears here"));
+      return;
+    }
+    for (const span of block.spans ?? []) {
+      const node = document.createElement("span");
+      node.textContent = span.text;
+      node.style.fontFamily = span.font || baseFont;
+      node.style.color = span.color || baseColor;
+      node.style.fontWeight = span.bold ? "700" : "400";
+      node.style.fontStyle = span.italic ? "italic" : "normal";
+      node.style.fontSize = `${Math.max(10, Math.min(24, Math.round((span.size ?? baseSize) * 0.3)))}px`;
+      container.append(node);
+    }
+  }
+
+  private buildTextBlockControls(
+    card: HTMLElement,
+    initial: TextBlock,
+    getBlock: () => TextBlock,
+    onUpdate: (next: TextBlock) => void,
+  ): void {
+    // Keep a local draft so typing & styling update the inline preview instantly
+    // without rebuilding the 3D decal until the user clicks "Apply to shirt".
+    let draft: TextBlock = structuredClone(initial);
+    let dirty = false;
+
+    const frame = element("div", "rich-editor-frame");
+    const toolbar = element("div", "rich-toolbar");
+    const alignGroup = element("div", "rich-btn-group");
+    const alignIcons: Record<TextAlign, string> = {
+      left: '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M2 3h12v1.5H2zm0 3.5h8V8H2zm0 3.5h12v1.5H2zm0 3.5h7V15H2z"/></svg>',
+      center: '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M2 3h12v1.5H2zm2 3.5h8V8H4zm-2 3.5h12v1.5H2zm2.5 3.5h7V15h-7z"/></svg>',
+      right: '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M2 3h12v1.5H2zm4 3.5h8V8H6zm-4 3.5h12v1.5H2zm5 3.5h7V15H7z"/></svg>',
+      justify: '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M2 3h12v1.5H2zm0 3.5h12V8H2zm0 3.5h12v1.5H2zm0 3.5h12V15H2z"/></svg>',
+    };
+    const alignOpts: TextAlign[] = ["left", "center", "right", "justify"];
+    const alignButtons = new Map<TextAlign, HTMLButtonElement>();
+    alignOpts.forEach((align) => {
+      const btn = element("button", "rich-btn rich-icon-btn");
+      btn.type = "button";
+      btn.title = `Align ${align}`;
+      btn.setAttribute("aria-label", `Align ${align}`);
+      btn.innerHTML = alignIcons[align];
+      btn.classList.toggle("active", (draft.align ?? "center") === align);
+      btn.addEventListener("click", () => {
+        draft = { ...draft, align };
+        markDirty();
+      });
+      alignButtons.set(align, btn);
+      alignGroup.append(btn);
+    });
+
+    const textarea = element("textarea", "design-input block-textarea");
+    textarea.rows = 2;
+    textarea.placeholder = "Type text… select words to bold, italicize, resize, or recolor.";
+    textarea.value = (draft.spans ?? []).map((s) => s.text).join("");
+
+    const preview = element("div", "rich-text-preview");
+    this.renderRichPreview(preview, draft);
+
+    const footer = element("div", "rich-draft-actions");
+    const draftStatus = element("span", "rich-draft-status", "Synced with shirt");
+    const btnWrap = element("div", "rich-draft-buttons");
+    const discardBtn = element("button", "btn-link rich-discard-btn", "Discard");
+    discardBtn.type = "button";
+    discardBtn.hidden = true;
+    const applyBtn = element("button", "btn-apply-block", "Apply to shirt");
+    applyBtn.type = "button";
+    applyBtn.disabled = true;
+    btnWrap.append(discardBtn, applyBtn);
+    footer.append(draftStatus, btnWrap);
+
+    const syncDraftUI = (): void => {
+      this.renderRichPreview(preview, draft);
+      for (const [align, btn] of alignButtons) {
+        btn.classList.toggle("active", (draft.align ?? "center") === align);
+      }
+      card.classList.toggle("is-dirty", dirty);
+      applyBtn.disabled = !dirty;
+      discardBtn.hidden = !dirty;
+      draftStatus.textContent = dirty ? "Unapplied changes" : "Synced with shirt";
+      draftStatus.classList.toggle("is-dirty", dirty);
+    };
+
+    const markDirty = (): void => {
+      dirty = true;
+      syncDraftUI();
+    };
+
+    const applyPatch = (patch: Partial<Omit<TextSpan, "text">>, fallbackToBlock?: () => Partial<TextBlock>): void => {
+      const start = textarea.selectionStart ?? 0;
+      const end = textarea.selectionEnd ?? 0;
+      if (end > start) {
+        draft = { ...draft, spans: applyStyleToRange(draft.spans ?? [], start, end, patch) };
+      } else {
+        const blockPatch = fallbackToBlock ? fallbackToBlock() : {};
+        const spans = (draft.spans ?? []).map((s) => ({ ...s, ...patch }));
+        draft = { ...draft, ...blockPatch, spans: normalizeSpans(spans) };
+      }
+      markDirty();
+    };
+
+    const styleGroup = element("div", "rich-btn-group");
+    const boldBtn = element("button", "rich-btn rich-bold", "B");
+    boldBtn.type = "button";
+    boldBtn.title = "Bold (selection or block)";
+    boldBtn.addEventListener("click", () => {
+      const allBold = (draft.spans ?? []).every((s) => Boolean(s.bold));
+      applyPatch({ bold: !allBold });
+    });
+
+    const italicBtn = element("button", "rich-btn rich-italic", "I");
+    italicBtn.type = "button";
+    italicBtn.title = "Italic (selection or block)";
+    italicBtn.addEventListener("click", () => {
+      const allItalic = (draft.spans ?? []).every((s) => Boolean(s.italic));
+      applyPatch({ italic: !allItalic });
+    });
+    styleGroup.append(boldBtn, italicBtn);
+
+    // Custom inline color popover anchored right-to-left so it never clips off the viewport
+    const colorWrap = element("div", "rich-color-popover-wrap");
+    const colorTrigger = element("button", "rich-color-trigger");
+    colorTrigger.type = "button";
+    colorTrigger.title = "Text color (selection or block)";
+    colorTrigger.setAttribute("aria-label", "Text color");
+    colorTrigger.setAttribute("aria-expanded", "false");
+    const colorSwatch = element("span", "rich-color-swatch");
+    let activeColor = normalizedHex(draft.color || "#1B2A4A").toUpperCase();
+    colorSwatch.style.backgroundColor = activeColor;
+    colorTrigger.append(colorSwatch);
+
+    const colorPopover = element("div", "rich-color-popover");
+    colorPopover.hidden = true;
+
+    const quickPalette = [
+      "#1B2A4A", "#111827", "#FFFFFF", "#F5F5F0",
+      "#0F766E", "#B45309", "#DC2626", "#2563EB",
+      "#475569", "#166534", "#7C3AED", "#CA8A04",
+    ];
+    const swatchGrid = element("div", "rich-swatch-grid");
+    const hexIn = element("input", "design-input hex-input rich-popover-hex");
+    hexIn.type = "text";
+    hexIn.value = activeColor;
+    hexIn.pattern = "#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})";
+    hexIn.spellcheck = false;
+    hexIn.setAttribute("aria-label", "Color hex code");
+
+    let hsl = hexToHsl(activeColor);
+    const hslSliders: Array<{ slider: HTMLInputElement; out: HTMLOutputElement }> = [];
+
+    const hexRow = element("div", "rich-popover-hex-row");
+    const popoverPreview = element("span", "rich-popover-preview");
+    popoverPreview.style.backgroundColor = activeColor;
+    hexRow.append(popoverPreview, hexIn);
+
+    const commitTextColor = (hex: string, fromHsl = false): void => {
+      const upper = normalizedHex(/^#([\da-f]{3}|[\da-f]{6}|[\da-f]{8})$/i.test(hex) ? hex : activeColor).toUpperCase();
+      activeColor = upper;
+      colorSwatch.style.backgroundColor = upper;
+      popoverPreview.style.backgroundColor = upper;
+      if (document.activeElement !== hexIn) hexIn.value = upper;
+      if (!fromHsl) {
+        hsl = hexToHsl(upper);
+        hslSliders.forEach(({ slider, out }, i) => {
+          slider.value = String(Math.round(hsl[i]));
+          out.value = `${Math.round(hsl[i])}${i === 0 ? "°" : "%"}`;
+        });
+      }
+      applyPatch({ color: upper }, () => ({ color: upper }));
+    };
+
+    for (const hex of quickPalette) {
+      const sw = element("button", "rich-swatch-btn");
+      sw.type = "button";
+      sw.style.backgroundColor = hex;
+      sw.title = hex;
+      sw.setAttribute("aria-label", `Use color ${hex}`);
+      sw.addEventListener("click", () => {
+        commitTextColor(hex);
+      });
+      swatchGrid.append(sw);
+    }
+
+    hexIn.addEventListener("input", () => {
+      if (hexIn.value && hexIn.validity.valid) commitTextColor(hexIn.value);
+    });
+
+    const hslWrap = element("div", "rich-popover-hsl");
+    ["H", "S", "L"].forEach((ch, idx) => {
+      const row = element("label", "rich-hsl-row");
+      const slider = element("input", idx === 0 ? "color-hue" : "");
+      slider.type = "range";
+      slider.min = "0";
+      slider.max = idx === 0 ? "360" : "100";
+      slider.step = "1";
+      slider.value = String(Math.round(hsl[idx]));
+      const out = element("output", "", `${Math.round(hsl[idx])}${idx === 0 ? "°" : "%"}`);
+      slider.addEventListener("input", () => {
+        hsl[idx] = slider.valueAsNumber;
+        out.value = `${Math.round(hsl[idx])}${idx === 0 ? "°" : "%"}`;
+        commitTextColor(hslToHex(hsl[0], hsl[1], hsl[2]), true);
+      });
+      row.append(element("span", "", ch), slider, out);
+      hslWrap.append(row);
+      hslSliders.push({ slider, out });
+    });
+
+    colorPopover.append(swatchGrid, hexRow, hslWrap);
+    colorWrap.append(colorTrigger, colorPopover);
+
+    const setPopoverOpen = (open: boolean): void => {
+      colorPopover.hidden = !open;
+      colorTrigger.setAttribute("aria-expanded", String(open));
+    };
+    colorTrigger.addEventListener("click", (event) => {
+      event.stopPropagation();
+      setPopoverOpen(colorPopover.hidden);
+    });
+    colorPopover.addEventListener("click", (event) => event.stopPropagation());
+    document.addEventListener("click", () => {
+      if (!colorPopover.hidden) setPopoverOpen(false);
+    });
+    colorPopover.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        setPopoverOpen(false);
+        colorTrigger.focus();
+      }
+    });
+
+    const sizeInput = element("input", "design-input rich-size-input");
+    sizeInput.type = "number";
+    sizeInput.min = "8";
+    sizeInput.max = "300";
+    sizeInput.step = "1";
+    sizeInput.title = "Font size (selection or block)";
+    sizeInput.value = String(draft.size ?? 40);
+    sizeInput.addEventListener("input", () => {
+      if (sizeInput.value !== "" && Number.isFinite(sizeInput.valueAsNumber)) {
+        const size = Math.max(8, Math.min(300, sizeInput.valueAsNumber));
+        applyPatch({ size }, () => ({ size }));
+      }
+    });
+
+    toolbar.append(alignGroup, styleGroup, colorWrap, sizeInput);
+
+    const fontSelect = element("select", "design-input block-font-select");
+    fontSelect.title = "Font family (selection or block)";
+    for (const [label, value] of FONT_OPTIONS) fontSelect.add(new Option(label, value));
+    fontSelect.value = draft.font || "Inter, sans-serif";
+    fontSelect.addEventListener("change", () => {
+      const font = fontSelect.value;
+      applyPatch({ font }, () => ({ font }));
+    });
+
+    textarea.addEventListener("input", () => {
+      draft = { ...draft, spans: updateSpansForTextChange(draft.spans ?? [], textarea.value) };
+      markDirty();
+    });
+
+    // Optional per-block offset & rotation
+    const offsetDetails = element("details", "block-offset-details");
+    offsetDetails.append(element("summary", "block-offset-summary", "Offset & rotation"));
+    const offsetGrid = element("div", "field-grid");
+    const oxIn = element("input", "design-input");
+    oxIn.type = "number";
+    oxIn.step = "any";
+    oxIn.value = String(draft.offset?.x ?? 0);
+    oxIn.placeholder = "X";
+    oxIn.setAttribute("aria-label", "Block X offset");
+    const oyIn = element("input", "design-input");
+    oyIn.type = "number";
+    oyIn.step = "any";
+    oyIn.value = String(draft.offset?.y ?? 0);
+    oyIn.placeholder = "Y";
+    oyIn.setAttribute("aria-label", "Block Y offset");
+    const updateOffset = (): void => {
+      draft = {
+        ...draft,
+        offset: {
+          x: Number.isFinite(oxIn.valueAsNumber) ? oxIn.valueAsNumber : 0,
+          y: Number.isFinite(oyIn.valueAsNumber) ? oyIn.valueAsNumber : 0,
+        },
+      };
+      markDirty();
+    };
+    oxIn.addEventListener("input", updateOffset);
+    oyIn.addEventListener("input", updateOffset);
+    offsetGrid.append(oxIn, oyIn);
+
+    const rotRow = element("label", "gradient-angle-row text-rot-row");
+    const rotSlider = element("input");
+    rotSlider.type = "range";
+    rotSlider.min = "-180";
+    rotSlider.max = "180";
+    rotSlider.step = "1";
+    rotSlider.value = String(draft.rotation ?? 0);
+    rotSlider.setAttribute("aria-label", "Text rotation");
+    const rotOut = element("output", "gradient-angle-out", `${Math.round(draft.rotation ?? 0)}°`);
+    rotSlider.addEventListener("input", () => {
+      const deg = rotSlider.valueAsNumber;
+      rotOut.value = `${deg}°`;
+      draft = { ...draft, rotation: deg };
+      markDirty();
+    });
+    rotRow.append(element("span", "field-label", "Rotation"), rotSlider, rotOut);
+
+    offsetDetails.append(offsetGrid, rotRow);
+
+    applyBtn.addEventListener("click", () => {
+      dirty = false;
+      syncDraftUI();
+      onUpdate(structuredClone(draft));
+    });
+
+    discardBtn.addEventListener("click", () => {
+      draft = structuredClone(getBlock());
+      textarea.value = (draft.spans ?? []).map((s) => s.text).join("");
+      fontSelect.value = draft.font || "Inter, sans-serif";
+      activeColor = normalizedHex(draft.color || "#1B2A4A").toUpperCase();
+      colorSwatch.style.backgroundColor = activeColor;
+      popoverPreview.style.backgroundColor = activeColor;
+      hexIn.value = activeColor;
+      hsl = hexToHsl(activeColor);
+      hslSliders.forEach(({ slider, out }, i) => {
+        slider.value = String(Math.round(hsl[i]));
+        out.value = `${Math.round(hsl[i])}${i === 0 ? "°" : "%"}`;
+      });
+      sizeInput.value = String(draft.size ?? 40);
+      oxIn.value = String(draft.offset?.x ?? 0);
+      oyIn.value = String(draft.offset?.y ?? 0);
+      rotSlider.value = String(draft.rotation ?? 0);
+      rotOut.value = `${Math.round(draft.rotation ?? 0)}°`;
+      dirty = false;
+      syncDraftUI();
+    });
+
+    frame.append(preview, textarea);
+    card.append(toolbar, frame, fontSelect, offsetDetails, footer);
+  }
+
+  private buildImageBlockControls(
+    card: HTMLElement,
+    initial: ImageBlock,
+    getBlock: () => ImageBlock,
+    onUpdate: (next: ImageBlock) => void,
+  ): void {
+    const assetSelect = element("select", "design-input block-asset-select");
+    this.populateAssetSelect(assetSelect, initial.asset ?? "");
+    this.assetSelects.push(assetSelect);
+    assetSelect.addEventListener("change", () => {
+      onUpdate({ ...getBlock(), asset: assetSelect.value || null });
+    });
+
+    const row = element("div", "field-grid");
+    const scaleWrap = element("label", "design-field");
+    scaleWrap.append(element("span", "field-label", "Scale"));
+    const scaleIn = element("input", "design-input block-img-scale");
+    scaleIn.type = "number";
+    scaleIn.min = "0.05";
+    scaleIn.max = "5";
+    scaleIn.step = "0.05";
+    scaleIn.value = String(initial.scale ?? 1);
+    scaleIn.addEventListener("input", () => {
+      if (scaleIn.value !== "" && Number.isFinite(scaleIn.valueAsNumber)) {
+        onUpdate({ ...getBlock(), scale: scaleIn.valueAsNumber });
+      }
+    });
+    scaleWrap.append(scaleIn);
+
+    const rotWrap = element("label", "design-field");
+    rotWrap.append(element("span", "field-label", "Rotation (°)"));
+    const rotIn = element("input", "design-input block-img-rot");
+    rotIn.type = "number";
+    rotIn.step = "1";
+    rotIn.value = String(initial.rotation ?? 0);
+    rotIn.addEventListener("input", () => {
+      if (rotIn.value !== "" && Number.isFinite(rotIn.valueAsNumber)) {
+        onUpdate({ ...getBlock(), rotation: rotIn.valueAsNumber });
+      }
+    });
+    rotWrap.append(rotIn);
+    row.append(scaleWrap, rotWrap);
+
+    const offsetDetails = element("details", "block-offset-details");
+    offsetDetails.append(element("summary", "block-offset-summary", "Offset nudge"));
+    const offsetGrid = element("div", "field-grid");
+    const oxIn = element("input", "design-input");
+    oxIn.type = "number";
+    oxIn.step = "any";
+    oxIn.value = String(initial.offset?.x ?? 0);
+    oxIn.placeholder = "X";
+    const oyIn = element("input", "design-input");
+    oyIn.type = "number";
+    oyIn.step = "any";
+    oyIn.value = String(initial.offset?.y ?? 0);
+    oyIn.placeholder = "Y";
+    const updateOffset = (): void => {
+      const blk = getBlock();
+      onUpdate({
+        ...blk,
+        offset: {
+          x: Number.isFinite(oxIn.valueAsNumber) ? oxIn.valueAsNumber : 0,
+          y: Number.isFinite(oyIn.valueAsNumber) ? oyIn.valueAsNumber : 0,
+        },
+      });
+    };
+    oxIn.addEventListener("input", updateOffset);
+    oyIn.addEventListener("input", updateOffset);
+    offsetGrid.append(oxIn, oyIn);
+    offsetDetails.append(offsetGrid);
+
+    card.append(assetSelect, row, offsetDetails);
   }
 }
