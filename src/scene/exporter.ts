@@ -1,4 +1,3 @@
-import JSZip from "jszip";
 import type { LoadedAsset, ShirtConfig } from "../config/schema";
 import { CAMERA_PRESETS, type CameraPreset, type StudioScene } from "./studio";
 
@@ -190,6 +189,7 @@ export async function exportProjectBundleZip(
   assets: Map<string, LoadedAsset>,
   filename = "shirt_config_bundle.zip",
 ): Promise<void> {
+  const { default: JSZip } = await import("jszip");
   const zip = new JSZip();
   zip.file("shirt.json", jsonText);
   for (const [path, asset] of assets.entries()) {

@@ -1,4 +1,3 @@
-import JSZip from "jszip";
 import { DEFAULT_CONFIG, type LoadedAsset, type ShirtConfig, type ValidationIssue } from "./config/schema";
 import { normalizeAssetPath, parseAndValidateJson } from "./config/validator";
 import { exportProjectBundleZip, exportVotingMockupPng } from "./scene/exporter";
@@ -8,12 +7,6 @@ import { StudioScene, type CameraPreset } from "./scene/studio";
 import defaultLogoUrl from "./assets/Institute_of_Technology_of_Cambodia_logo.png";
 import { VisualEditor } from "./ui/visualEditor";
 import { createColorPopover } from "./ui/colorPopover";
-import "@fontsource/inter/latin-400.css";
-import "@fontsource/inter/latin-600.css";
-import "@fontsource/inter/latin-700.css";
-import "@fontsource/inter/latin-800.css";
-import "@fontsource/montserrat/latin-700.css";
-import "@fontsource/montserrat/latin-800.css";
 import "./style.css";
 
 const viewportEl = document.getElementById("viewport") as HTMLElement;
@@ -105,20 +98,58 @@ function loadImageFromBlob(blob: Blob): Promise<{ url: string; image: HTMLImageE
   });
 }
 
+const MAX_UPLOAD_DIM = 2048;
+
+async function downscaleOversizedRaster(
+  blob: Blob,
+  image: HTMLImageElement,
+): Promise<{ blob: Blob; image: HTMLImageElement; url: string } | null> {
+  const w = image.naturalWidth || image.width;
+  const h = image.naturalHeight || image.height;
+  if (Math.max(w, h) <= MAX_UPLOAD_DIM) return null;
+  if (blob.type === "image/svg+xml" || !blob.type.startsWith("image/")) return null;
+  const scale = MAX_UPLOAD_DIM / Math.max(w, h);
+  const tw = Math.max(1, Math.round(w * scale));
+  const th = Math.max(1, Math.round(h * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = tw;
+  canvas.height = th;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  ctx.drawImage(image, 0, 0, tw, th);
+  const outType = blob.type === "image/jpeg" || blob.type === "image/webp" ? blob.type : "image/png";
+  const resized = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob(resolve, outType, outType === "image/png" ? undefined : 0.9),
+  );
+  if (!resized) return null;
+  const loaded = await loadImageFromBlob(resized);
+  return { blob: resized, image: loaded.image, url: loaded.url };
+}
+
 async function addAssetFromBlob(path: string, blob: Blob): Promise<void> {
   const key = normalizeAssetPath(path);
   const existing = assets.get(key);
   if (existing) {
     URL.revokeObjectURL(existing.url);
   }
-  const { url, image } = await loadImageFromBlob(blob);
+  const initial = await loadImageFromBlob(blob);
+  const resized = await downscaleOversizedRaster(blob, initial.image);
+  let finalBlob = blob;
+  let finalUrl = initial.url;
+  let finalImage = initial.image;
+  if (resized) {
+    URL.revokeObjectURL(initial.url);
+    finalBlob = resized.blob;
+    finalUrl = resized.url;
+    finalImage = resized.image;
+  }
   assets.set(key, {
     path: key,
-    blob,
-    url,
-    image,
-    width: image.naturalWidth || image.width,
-    height: image.naturalHeight || image.height,
+    blob: finalBlob,
+    url: finalUrl,
+    image: finalImage,
+    width: finalImage.naturalWidth || finalImage.width,
+    height: finalImage.naturalHeight || finalImage.height,
   });
 }
 
@@ -346,6 +377,7 @@ async function loadDefaultTemplate(): Promise<void> {
 }
 
 async function handleZipUpload(file: File): Promise<void> {
+  const { default: JSZip } = await import("jszip");
   const zip = await JSZip.loadAsync(file);
   let jsonContent: string | null = null;
 
