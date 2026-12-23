@@ -275,6 +275,9 @@ export class VisualEditor {
   private readonly latestAssets = new Map<string, LoadedAsset>();
   private readonly zoneStatusEls = new Map<string, HTMLElement>();
   private readonly zoneButtonDots = new Map<string, HTMLElement>();
+  private cachedDoc: ConfigMapping | null = null;
+  private cachedRawJson = "";
+  private assetsEpoch = 0;
 
   constructor(
     private readonly readJson: () => string,
@@ -293,9 +296,13 @@ export class VisualEditor {
     this.fields.disabled = config === null;
     this.status.hidden = config !== null;
     if (!config) {
+      this.cachedDoc = null;
+      this.cachedRawJson = "";
       this.statusText.textContent = "Fix the errors in shirt.json to continue using the visual editor. Your last preview is kept.";
       return;
     }
+    this.cachedDoc = config as unknown as ConfigMapping;
+    this.cachedRawJson = this.readJson();
     for (const binding of this.bindings) binding.sync(config);
   }
 
@@ -348,6 +355,7 @@ export class VisualEditor {
   }
 
   updateAssets(assets: Map<string, LoadedAsset>): void {
+    this.assetsEpoch++;
     this.latestAssets.clear();
     for (const [k, v] of assets) this.latestAssets.set(k, v);
     for (const select of this.assetSelects) {
@@ -372,7 +380,13 @@ export class VisualEditor {
 
   private writeChanges(changes: [string, FieldValue][]): void {
     try {
-      const document: unknown = JSON.parse(this.readJson());
+      const currentRaw = this.readJson();
+      let document: unknown;
+      if (this.cachedDoc && currentRaw === this.cachedRawJson) {
+        document = this.cachedDoc;
+      } else {
+        document = JSON.parse(currentRaw);
+      }
       if (!isMapping(document)) throw new Error("The JSON root must be an object.");
       for (const [path, value] of changes) {
         const keys = path.split(".");
@@ -385,8 +399,13 @@ export class VisualEditor {
         parent[keys[keys.length - 1]] = value;
         if (path === "placements.front_left_chest.asset" && parent.type === undefined) parent.type = "image";
       }
-      this.onChange(JSON.stringify(document, null, 2) + "\n");
+      const nextJson = JSON.stringify(document, null, 2) + "\n";
+      this.cachedDoc = document;
+      this.cachedRawJson = nextJson;
+      this.onChange(nextJson);
     } catch (error) {
+      this.cachedDoc = null;
+      this.cachedRawJson = "";
       this.fields.disabled = true;
       this.status.hidden = false;
       this.statusText.textContent = error instanceof Error ? error.message : "Check shirt.json before editing.";
@@ -1543,6 +1562,7 @@ export class VisualEditor {
     syncSelectedPill();
     select.addEventListener("change", () => {
       for (const panel of panels) panel.hidden = panel.dataset.zone !== select.value;
+      if (this.cachedDoc) this.sync(this.cachedDoc as unknown as ShirtConfig);
     });
   }
 
@@ -1686,6 +1706,8 @@ export class VisualEditor {
     let currentBlocks: ZoneBlock[] = [];
     let renderedSig = "";
     let dragFromIndex: number | null = null;
+    let cachedOffsetsSig = "";
+    let cachedOffsets: Array<{ x: number; y: number }> | null = null;
 
     const writeBlocks = (next: ZoneBlock[]): void => {
       currentBlocks = next;
@@ -1891,10 +1913,17 @@ export class VisualEditor {
         if (structureSignature(blocks) !== renderedSig || blocks.length !== blocksList.children.length) {
           renderBlockCards(blocks);
         } else {
-          // Update existing block cards in place to avoid stalling active inputs/sliders
-          const computedOffsets = autoLayout && this.computeFreeformOffsets
-            ? this.computeFreeformOffsets(zoneKey)
-            : null;
+          // Update existing block cards in place to avoid stalling active inputs/sliders.
+          // Only recompute freeform offsets when this zone is visible and its layout/blocks/assets changed.
+          let computedOffsets: Array<{ x: number; y: number }> | null = null;
+          if (autoLayout && this.computeFreeformOffsets && !panel.hidden) {
+            const offsetsSig = `${this.assetsEpoch}|${JSON.stringify(getValue(config, path, null))}`;
+            if (offsetsSig !== cachedOffsetsSig) {
+              cachedOffsetsSig = offsetsSig;
+              cachedOffsets = this.computeFreeformOffsets(zoneKey);
+            }
+            computedOffsets = cachedOffsets;
+          }
           blocks.forEach((block, i) => {
             const card = blocksList.children[i] as HTMLElement | undefined;
             if (!card) return;
