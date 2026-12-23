@@ -1,0 +1,8 @@
+{
+  "name": "Warm Slate: softer neutral grays with a deep slate-indigo accent",
+  "themes": {
+    "studio": { "bg": "#ECEDF0", "surface": "#FFFFFF", "text": "#15181E", "muted": "#4B525E", "border": "#CFD4DC", "control-border": "#6F7785", "accent": "#2C4E8A", "on-accent": "#FFFFFF", "focus": "#2C4E8A", "warning": "#824D00", "danger": "#A6231D", "backdrop": "#D7DAE0" },
+    "paper": { "bg": "#F2EEE7", "surface": "#FDFBF7", "text": "#1E1B16", "muted": "#564F45", "border": "#D8D1C6", "control-border": "#7A7164", "accent": "#8F4A10", "on-accent": "#FFFFFF", "focus": "#8F4A10", "warning": "#7E4B00", "danger": "#9F241C", "backdrop": "#DBD5CA" },
+    "dark": { "bg": "#1A1B1F", "surface": "#23252B", "text": "#F1F2F4", "muted": "#B0B5C0", "border": "#3A3E48", "control-border": "#7B8291", "accent": "#93B4F5", "on-accent": "#101B33", "focus": "#93B4F5", "warning": "#F3C26B", "danger": "#FF9E96", "backdrop": "#2E3036" }
+  }
+}

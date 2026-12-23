@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>IP Shirt Studio — Palette Preview</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: system-ui, -apple-system, sans-serif; background: #111318; color: #f1f2f4; padding: 28px; line-height: 1.4; }
+  h1 { font-size: 20px; margin-bottom: 6px; }
+  .lead { color: #a7adb8; font-size: 13px; margin-bottom: 24px; }
+  .palette-block { margin-bottom: 34px; }
+  .palette-title { font-size: 15px; font-weight: 700; margin-bottom: 4px; }
+  .palette-desc { font-size: 12px; color: #a7adb8; margin-bottom: 12px; }
+  .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
+  .card { border-radius: 10px; overflow: hidden; border: 1px solid rgba(255,255,255,.12); }
+  .card-head { padding: 7px 12px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; background: #1c1f26; color: #d6dae2; border-bottom: 1px solid rgba(255,255,255,.08); }
+  .mock { display: grid; grid-template-columns: 1fr 1fr; min-height: 220px; }
+  .stage { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 14px; }
+  .shirts { display: flex; gap: 10px; align-items: center; }
+  .shirt { width: 58px; height: 68px; border-radius: 4px; box-shadow: 0 3px 10px rgba(0,0,0,.18); }
+  .stage-note { font-size: 10px; opacity: .78; font-family: ui-monospace, monospace; }
+  .side { padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .lbl { font-size: 11px; font-weight: 600; }
+  .muted { font-size: 10px; }
+  .inp { padding: 6px 8px; border-radius: 4px; font-size: 11px; }
+  .inp.focus { outline: 2px solid transparent; outline-offset: 1px; }
+  .row { display: flex; gap: 6px; }
+  .btn { flex: 1; padding: 6px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; text-align: center; }
+  .warn { padding: 5px 8px; border-radius: 4px; font-size: 10px; font-weight: 600; }
+  .err { font-size: 10px; font-weight: 600; }
+</style>
+</head>
+<body>
+<h1>IP Shirt Studio — Palette Options</h1>
+<p class="lead">Compare Current vs. 3 WCAG-verified palettes across Studio, Paper, and Dark. Each stage shows a white (#F5F5F0) and navy (#1B2A4A) shirt against that theme's backdrop.</p>
+<div id="root"></div>
+<script>
+const shirtSvg = (hex) => `
+<svg class="shirt" viewBox="0 0 64 72" aria-hidden="true">
+  <path fill="${hex}" stroke="rgba(0,0,0,.14)" stroke-width="1.2"
+    d="M22 6 L42 6 L49 12 L61 24 L53 33 L46 27 L46 66 L18 66 L18 27 L11 33 L3 24 L15 12 Z"/>
+  <path fill="none" stroke="rgba(0,0,0,.22)" stroke-width="1.2" d="M22 6 L32 18 L42 6 M32 18 L32 30"/>
+</svg>`;
+
+const palettes = [
+  {
+    name: "Current (Baseline)",
+    desc: "Existing Studio / Paper / Dark tokens from src/style.css. Dark uses near-black #0E1014; backdrop in studio.ts is fixed #EAE6DF.",
+    themes: {
+      studio: { bg: "#E6E8EC", surface: "#FFFFFF", text: "#111318", muted: "#535A66", border: "#D4D8E0", "control-border": "#B6BCC8", accent: "#0F766E", "on-accent": "#FFFFFF", focus: "#0F766E", warning: "#745112", danger: "#8C2822", backdrop: "#EAE6DF" },
+      paper:  { bg: "#EAE6DE", surface: "#FDFCFA", text: "#1C1917", muted: "#61594F", border: "#D7D0C4", "control-border": "#BDB4A4", accent: "#B45309", "on-accent": "#FDFCFA", focus: "#B45309", warning: "#745112", danger: "#8C2822", backdrop: "#EAE6DF" },
+      dark:   { bg: "#0E1014", surface: "#171A21", text: "#F3F4F6", muted: "#98A2B3", border: "#2A303D", "control-border": "#3C4456", accent: "#2DD4BF", "on-accent": "#0D1615", focus: "#2DD4BF", warning: "#E8C67D", danger: "#EE9D96", backdrop: "#EAE6DF" },
+    }
+  },
+  {
+    name: "Option 1 — Graphite (from references/graphite.json)",
+    desc: "Clean neutral grays with a cobalt accent. Low-saturation backdrops let white and navy shirts read accurately.",
+    themes: {
+      studio: { bg: "#EEF0F2", surface: "#FFFFFF", text: "#171A1F", muted: "#545B66", border: "#D5D9DF", "control-border": "#7A828E", accent: "#2456C7", "on-accent": "#FFFFFF", focus: "#2456C7", warning: "#8A5200", danger: "#B3261E", backdrop: "#D9DCE0" },
+      paper:  { bg: "#F3F2EF", surface: "#FCFBF9", text: "#1E1D1A", muted: "#5C5952", border: "#DEDBD4", "control-border": "#807C73", accent: "#1F5F8B", "on-accent": "#FFFFFF", focus: "#1F5F8B", warning: "#855000", danger: "#A8291F", backdrop: "#DEDCD7" },
+      dark:   { bg: "#16181C", surface: "#1F2228", text: "#ECEEF2", muted: "#A7ADB8", border: "#343943", "control-border": "#6F7785", accent: "#8AB0FF", "on-accent": "#0E1A33", focus: "#8AB0FF", warning: "#F2BD62", danger: "#FF9A92", backdrop: "#2C2F34" },
+    }
+  },
+  {
+    name: "Option 2 — Ink (from references/ink.json)",
+    desc: "Navy-ink text and deep slate surfaces with a crisp teal accent. Ties closely to the department's navy polo heritage.",
+    themes: {
+      studio: { bg: "#EDF0F4", surface: "#FFFFFF", text: "#1B2A4A", muted: "#4E5A73", border: "#D3D9E3", "control-border": "#76819A", accent: "#0F6E6A", "on-accent": "#FFFFFF", focus: "#0F6E6A", warning: "#8A5200", danger: "#AE2A2A", backdrop: "#D8DBE0" },
+      paper:  { bg: "#F4F3F0", surface: "#FDFCFA", text: "#22283A", muted: "#575C6B", border: "#DDDAD3", "control-border": "#7E7B74", accent: "#2F4A86", "on-accent": "#FFFFFF", focus: "#2F4A86", warning: "#855000", danger: "#A8291F", backdrop: "#DDDBD6" },
+      dark:   { bg: "#121826", surface: "#1A2233", text: "#E8ECF5", muted: "#A4AEC4", border: "#2E3950", "control-border": "#68769A", accent: "#5FD0C4", "on-accent": "#06201D", focus: "#5FD0C4", warning: "#F0BC66", danger: "#FF9E96", backdrop: "#2C303A" },
+    }
+  },
+  {
+    name: "Option 3 — Warm Slate (custom option)",
+    desc: "Stronger control borders for readability, gently warmed Paper (amber-ochre accent), slate-indigo Studio, and elevated true-gray Dark.",
+    themes: {
+      studio: { bg: "#ECEDF0", surface: "#FFFFFF", text: "#15181E", muted: "#4B525E", border: "#CFD4DC", "control-border": "#6F7785", accent: "#2C4E8A", "on-accent": "#FFFFFF", focus: "#2C4E8A", warning: "#824D00", danger: "#A6231D", backdrop: "#D7DAE0" },
+      paper:  { bg: "#F2EEE7", surface: "#FDFBF7", text: "#1E1B16", muted: "#564F45", border: "#D8D1C6", "control-border": "#7A7164", accent: "#8F4A10", "on-accent": "#FFFFFF", focus: "#8F4A10", warning: "#7E4B00", danger: "#9F241C", backdrop: "#DBD5CA" },
+      dark:   { bg: "#1A1B1F", surface: "#23252B", text: "#F1F2F4", muted: "#B0B5C0", border: "#3A3E48", "control-border": "#7B8291", accent: "#93B4F5", "on-accent": "#101B33", focus: "#93B4F5", warning: "#F3C26B", danger: "#FF9E96", backdrop: "#2E3036" },
+    }
+  }
+];
+
+const root = document.getElementById("root");
+for (const p of palettes) {
+  const sec = document.createElement("section");
+  sec.className = "palette-block";
+  sec.innerHTML = `<div class="palette-title">${p.name}</div><div class="palette-desc">${p.desc}</div><div class="grid"></div>`;
+  const grid = sec.querySelector(".grid");
+  for (const [mode, t] of Object.entries(p.themes)) {
+    const card = document.createElement("div");
+    card.className = "card";
+    card.innerHTML = `
+      <div class="card-head">${mode}</div>
+      <div class="mock" style="background:${t.bg}; color:${t.text};">
+        <div class="stage" style="background:${t.backdrop}; color:${mode === 'dark' ? '#e5e7eb' : '#2b2f36'};">
+          <div class="shirts">${shirtSvg("#F5F5F0")}${shirtSvg("#1B2A4A")}</div>
+          <div class="stage-note">${t.backdrop}</div>
+        </div>
+        <div class="side" style="background:${t.surface}; border-left:1px solid ${t.border};">
+          <div class="lbl">Design details</div>
+          <div class="muted" style="color:${t.muted};">Muted helper text</div>
+          <div class="inp focus" style="background:${t.surface}; color:${t.text}; border:1px solid ${t['control-border']}; outline-color:${t.focus};">Class A (focused)</div>
+          <div class="row">
+            <div class="btn" style="background:${t.bg}; color:${t.text}; border:1px solid ${t['control-border']};">ZIP</div>
+            <div class="btn" style="background:${t.accent}; color:${t['on-accent']};">Export</div>
+          </div>
+          <div class="warn" style="color:${t.warning}; border:1px solid ${t.warning};">WARN: Add authors</div>
+          <div class="err" style="color:${t.danger};">ERR: Invalid JSON</div>
+        </div>
+      </div>`;
+    grid.append(card);
+  }
+  root.append(sec);
+}
+</script>
+</body>
+</html>

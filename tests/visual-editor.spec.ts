@@ -192,6 +192,7 @@ test("exported bundle contains visual edits and can be imported and reset", asyn
   expect(config.meta).toMatchObject({ design_name: "My visual design", authors: ["Alice", "Bob"] });
   expect(config.placements.front_left_chest.offset.x).toBe(33);
   expect(zip.file("assets/Institute_of_Technology_of_Cambodia_logo.png")).not.toBeNull();
+  page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Reset design", exact: true }).click();
   await expect(page.locator("#field-meta-design_name")).toHaveValue("");
   await page.locator("#input-load-project").setInputFiles({ name: "design.zip", mimeType: "application/zip", buffer });
@@ -201,7 +202,11 @@ test("exported bundle contains visual edits and can be imported and reset", asyn
 
 test("mobile layout keeps controls reachable without horizontal overflow", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator("#mobile-tabbar")).toBeVisible();
+  await page.locator('.mobile-tab[data-mtab="artwork"]').click();
   await page.locator("#placement-zone").selectOption("right_sleeve");
   await expect(page.locator('[data-zone="right_sleeve"]')).toBeVisible();
+  await page.locator('.mobile-tab[data-mtab="export"]').click();
+  await expect(page.locator("#mobile-export-panel")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });

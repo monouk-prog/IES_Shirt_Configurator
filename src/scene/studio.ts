@@ -55,7 +55,7 @@ export class StudioScene {
 
     // Clean warm gallery studio scene
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0xeae6df);
+    this.scene.background = new THREE.Color(0xd7dae0);
 
     // Soft studio PBR environment using RoomEnvironment
     const pmremGenerator = new THREE.PMREMGenerator(this.renderer);

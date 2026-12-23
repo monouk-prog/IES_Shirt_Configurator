@@ -306,6 +306,20 @@ export class VisualEditor {
     for (const binding of this.bindings) binding.sync(config);
   }
 
+  /** Returns true if any text box has unapplied local edits. */
+  hasDirtyDrafts(): boolean {
+    return this.fields.querySelector(".block-card-body.is-dirty") !== null;
+  }
+
+  /** Commits all unapplied text box drafts so export, reorder, and add actions never drop typed text. */
+  applyDirtyDrafts(): number {
+    const dirtyBodies = Array.from(this.fields.querySelectorAll<HTMLElement>(".block-card-body.is-dirty"));
+    for (const body of dirtyBodies) {
+      body.querySelector<HTMLButtonElement>(".btn-apply-block")?.click();
+    }
+    return dirtyBodies.length;
+  }
+
   /**
    * Opens any collapsed section containing the field for `path` (e.g. "meta.class_name")
    * and focuses the input so Checks warnings can jump directly to the field.
@@ -323,6 +337,18 @@ export class VisualEditor {
     }
     target.scrollIntoView({ behavior: "smooth", block: "center" });
     target.focus({ preventScroll: true });
+    return true;
+  }
+
+  /** Opens Artwork & lettering, switches to `zoneKey`, and scrolls it into view. */
+  selectZone(zoneKey: string): boolean {
+    const select = document.getElementById("placement-zone") as HTMLSelectElement | null;
+    if (!select) return false;
+    const section = select.closest("details") as HTMLDetailsElement | null;
+    if (section) section.open = true;
+    select.value = zoneKey;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    select.scrollIntoView({ behavior: "smooth", block: "center" });
     return true;
   }
 
@@ -415,6 +441,13 @@ export class VisualEditor {
   private section(title: string, open = true): { content: HTMLElement; meta: HTMLElement } {
     const details = element("details", "control-section");
     details.open = open;
+    const tabMap: Record<string, string> = {
+      "Design details": "details",
+      "Shirt colors": "colors",
+      "Line styling": "lines",
+      "Artwork & lettering": "artwork",
+    };
+    if (tabMap[title]) details.dataset.mobileTab = tabMap[title];
     const summary = element("summary", "section-title");
     summary.append(element("span", "section-label", title));
     const meta = element("span", "section-meta");
@@ -1768,6 +1801,7 @@ export class VisualEditor {
           event.preventDefault();
           card.classList.remove("is-drop-target");
           if (dragFromIndex === null || dragFromIndex === index) return;
+          this.applyDirtyDrafts();
           const next = currentBlocks.slice();
           const [moved] = next.splice(dragFromIndex, 1);
           next.splice(index, 0, moved);
@@ -1793,6 +1827,7 @@ export class VisualEditor {
         upBtn.disabled = index === 0;
         upBtn.addEventListener("click", () => {
           if (index === 0) return;
+          this.applyDirtyDrafts();
           const next = currentBlocks.slice();
           [next[index - 1], next[index]] = [next[index], next[index - 1]];
           writeBlocks(next);
@@ -1804,6 +1839,7 @@ export class VisualEditor {
         downBtn.disabled = index === blocks.length - 1;
         downBtn.addEventListener("click", () => {
           if (index >= currentBlocks.length - 1) return;
+          this.applyDirtyDrafts();
           const next = currentBlocks.slice();
           [next[index], next[index + 1]] = [next[index + 1], next[index]];
           writeBlocks(next);
@@ -1813,6 +1849,9 @@ export class VisualEditor {
         removeBtn.type = "button";
         removeBtn.title = "Remove block";
         removeBtn.addEventListener("click", () => {
+          const label = block.type === "text" ? "text box" : block.type === "image" ? "image" : "block";
+          if (!window.confirm(`Remove this ${label} from the shirt?`)) return;
+          this.applyDirtyDrafts();
           writeBlocks(currentBlocks.filter((_, i) => i !== index));
         });
 
@@ -1846,6 +1885,7 @@ export class VisualEditor {
     });
 
     addTextBtn.addEventListener("click", () => {
+      this.applyDirtyDrafts();
       const nextBlock: TextBlock = {
         type: "text",
         align: "center",
@@ -1859,6 +1899,7 @@ export class VisualEditor {
     });
 
     addImageBtn.addEventListener("click", () => {
+      this.applyDirtyDrafts();
       const firstAsset = this.latestAssets.keys().next().value ?? null;
       const nextBlock: ImageBlock = {
         type: "image",

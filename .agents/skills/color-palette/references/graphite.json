@@ -1,0 +1,8 @@
+{
+  "name": "Graphite: neutral grays with a cobalt accent",
+  "themes": {
+    "studio": { "bg": "#EEF0F2", "surface": "#FFFFFF", "text": "#171A1F", "muted": "#545B66", "border": "#D5D9DF", "control-border": "#7A828E", "accent": "#2456C7", "on-accent": "#FFFFFF", "focus": "#2456C7", "warning": "#8A5200", "danger": "#B3261E", "backdrop": "#D9DCE0" },
+    "paper": { "bg": "#F3F2EF", "surface": "#FCFBF9", "text": "#1E1D1A", "muted": "#5C5952", "border": "#DEDBD4", "control-border": "#807C73", "accent": "#1F5F8B", "on-accent": "#FFFFFF", "focus": "#1F5F8B", "warning": "#855000", "danger": "#A8291F", "backdrop": "#DEDCD7" },
+    "dark": { "bg": "#16181C", "surface": "#1F2228", "text": "#ECEEF2", "muted": "#A7ADB8", "border": "#343943", "control-border": "#6F7785", "accent": "#8AB0FF", "on-accent": "#0E1A33", "focus": "#8AB0FF", "warning": "#F2BD62", "danger": "#FF9A92", "backdrop": "#2C2F34" }
+  }
+}

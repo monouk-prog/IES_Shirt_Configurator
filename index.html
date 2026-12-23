@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
     <title>IP Shirt Studio</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -12,7 +12,7 @@
     />
   </head>
   <body>
-    <div id="app">
+    <div id="app" data-mobile-tab="details">
       <header class="topbar">
         <div class="brand">
           <span class="brand-badge">IP</span>
@@ -20,6 +20,10 @@
             <h1>Shirt Studio</h1>
             <p class="subtitle">Design &amp; preview your department polo</p>
           </div>
+        </div>
+        <div class="mobile-topbar-tools">
+          <button id="btn-mobile-checks" type="button" class="mobile-pill" aria-label="View validation checks">OK</button>
+          <button id="btn-mobile-theme" type="button" class="mobile-pill" aria-label="Switch theme">Theme</button>
         </div>
         <div class="topbar-actions">
           <button id="btn-theme-toggle" type="button" class="btn btn-secondary btn-theme" title="Switch UI color palette">
@@ -64,6 +68,7 @@
       <main class="workspace">
         <section class="viewport-panel">
           <div id="viewport" class="viewport"></div>
+          <p class="mobile-orbit-hint" aria-hidden="true">Drag shirt to rotate · Scroll below</p>
           <div class="loading-overlay" id="loading-overlay">
             <div class="spinner"></div>
             <p id="loading-text">Loading polo shirt model…</p>
@@ -136,6 +141,22 @@
             <textarea id="json-editor" spellcheck="false" aria-label="JSON configuration editor"></textarea>
           </div>
 
+          <div id="mobile-export-panel" class="mobile-export-panel" aria-label="Export and project actions">
+            <h2 class="mobile-panel-heading">Export &amp; project</h2>
+            <button id="m-btn-export-mockup" type="button" class="btn btn-primary mobile-full-btn">Export Mockup PNG</button>
+            <div class="mobile-btn-grid">
+              <button id="m-btn-export-bundle" type="button" class="btn btn-secondary">Export ZIP</button>
+              <button id="m-btn-open-zip" type="button" class="btn btn-secondary">Open ZIP</button>
+              <button id="m-btn-open-folder" type="button" class="btn btn-secondary">Open Folder</button>
+              <button id="m-btn-template" type="button" class="btn btn-secondary">Template ZIP</button>
+            </div>
+            <div class="mobile-btn-grid">
+              <button id="m-btn-scene" type="button" class="btn btn-secondary">Scene &amp; Light</button>
+              <button id="m-btn-dev-mode" type="button" class="btn btn-secondary">Developer mode</button>
+            </div>
+            <button id="m-btn-reset" type="button" class="btn-link mobile-reset-btn">Reset design to default</button>
+          </div>
+
           <details id="assets-drawer" class="sidebar-drawer assets-panel">
             <summary class="drawer-summary">
               <span class="drawer-title">Loaded Assets <span id="assets-count" class="drawer-count">(0)</span></span>
@@ -159,6 +180,34 @@
           </details>
         </aside>
       </main>
+
+      <nav id="mobile-tabbar" class="mobile-tabbar" role="tablist" aria-label="Editor sections">
+        <button type="button" class="mobile-tab active" role="tab" aria-selected="true" data-mtab="details">
+          <span class="mobile-tab-ico" aria-hidden="true">✎</span>
+          <span>Details</span>
+          <span class="mobile-tab-dot" hidden></span>
+        </button>
+        <button type="button" class="mobile-tab" role="tab" aria-selected="false" data-mtab="colors">
+          <span class="mobile-tab-ico" aria-hidden="true">●</span>
+          <span>Colors</span>
+          <span class="mobile-tab-dot" hidden></span>
+        </button>
+        <button type="button" class="mobile-tab" role="tab" aria-selected="false" data-mtab="lines">
+          <span class="mobile-tab-ico" aria-hidden="true">═</span>
+          <span>Lines</span>
+          <span class="mobile-tab-dot" hidden></span>
+        </button>
+        <button type="button" class="mobile-tab" role="tab" aria-selected="false" data-mtab="artwork">
+          <span class="mobile-tab-ico" aria-hidden="true">▣</span>
+          <span>Artwork</span>
+          <span class="mobile-tab-dot" hidden></span>
+        </button>
+        <button type="button" class="mobile-tab" role="tab" aria-selected="false" data-mtab="export">
+          <span class="mobile-tab-ico" aria-hidden="true">↓</span>
+          <span>Export</span>
+          <span class="mobile-tab-dot" hidden></span>
+        </button>
+      </nav>
     </div>
 
     <script type="module" src="/src/main.ts"></script>

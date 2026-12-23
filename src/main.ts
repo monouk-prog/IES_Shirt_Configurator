@@ -29,10 +29,17 @@ const validationListEl = document.getElementById("validation-list") as HTMLUList
 const exportMockupBtn = document.getElementById("btn-export-mockup") as HTMLButtonElement;
 const projectMenuEl = document.getElementById("project-menu") as HTMLDetailsElement;
 
-const studio = new StudioScene(viewportEl);
+let studio!: StudioScene;
+try {
+  studio = new StudioScene(viewportEl);
+} catch (error) {
+  console.error("WebGL initialization failed:", error);
+  loadingText.textContent = "Could not start the 3D viewer (WebGL unavailable). Try Chrome, Safari, or Firefox with hardware acceleration enabled.";
+  loadingOverlay.querySelector(".spinner")?.setAttribute("hidden", "");
+}
 let decalManager: ShirtDecalManager | null = null;
 
-studio.onRecovered = () => {
+if (studio) studio.onRecovered = () => {
   if (!poloModel) return;
   poloModel.materials.forEach((mat) => {
     if (mat.map) mat.map.needsUpdate = true;
@@ -173,6 +180,25 @@ function renderValidationIssues(issues: ValidationIssue[]): void {
 
   exportMockupBtn.classList.toggle("has-errors", errors > 0);
   exportMockupBtn.classList.toggle("has-warnings", errors === 0 && warnings > 0);
+
+  // Sync mobile Checks pill & bottom tab warning dots
+  const mobileChecksBtn = document.getElementById("btn-mobile-checks");
+  if (mobileChecksBtn) {
+    mobileChecksBtn.classList.toggle("has-errors", errors > 0);
+    mobileChecksBtn.classList.toggle("has-warnings", errors === 0 && warnings > 0);
+    mobileChecksBtn.textContent = errors > 0 ? `ERR ${errors}` : warnings > 0 ? `⚠ ${warnings}` : "OK";
+  }
+  const hasMetaIssues = allIssues.some((i) => i.path.startsWith("meta."));
+  const hasPlacementIssues = allIssues.some((i) => i.path.startsWith("placements."));
+  const syncDot = (tab: string, show: boolean, isErr: boolean): void => {
+    const dot = document.querySelector<HTMLElement>(`.mobile-tab[data-mtab="${tab}"] .mobile-tab-dot`);
+    if (!dot) return;
+    dot.hidden = !show;
+    dot.classList.toggle("is-error", isErr);
+  };
+  syncDot("details", hasMetaIssues, allIssues.some((i) => i.path.startsWith("meta.") && i.level === "error"));
+  syncDot("artwork", hasPlacementIssues, allIssues.some((i) => i.path.startsWith("placements.") && i.level === "error"));
+  syncDot("export", errors > 0 || warnings > 0, errors > 0);
   if (errors > 0) {
     exportMockupBtn.title = `Export 2x2 voting mockup PNG (${errors} validation error(s), ${warnings} warning(s))`;
   } else if (warnings > 0) {
@@ -226,6 +252,27 @@ function renderValidationIssues(issues: ValidationIssue[]): void {
           jump();
         }
       });
+    } else {
+      const zoneMatch = /^placements\.(front_left_chest|back|left_sleeve|right_sleeve)\b/.exec(issue.path);
+      if (zoneMatch) {
+        const zoneKey = zoneMatch[1];
+        li.classList.add("is-clickable");
+        li.title = `Click to open ${zoneKey.replaceAll("_", " ")} in Artwork & lettering`;
+        li.tabIndex = 0;
+        li.setAttribute("role", "button");
+        const jump = () => {
+          const designTabEl = document.getElementById("tab-design") as HTMLButtonElement | null;
+          if (designTabEl && designTabEl.getAttribute("aria-selected") !== "true") designTabEl.click();
+          visualEditor.selectZone(zoneKey);
+        };
+        li.addEventListener("click", jump);
+        li.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            jump();
+          }
+        });
+      }
     }
     validationListEl.appendChild(li);
   }
@@ -447,9 +494,9 @@ function wireUI(): void {
 
   // Theme palette switcher + 3D backdrop & lighting controls
   const THEMES = [
-    { id: "studio", label: "Studio", backdrop: "#E9EBEE" },
-    { id: "paper", label: "Paper", backdrop: "#F0EDE6" },
-    { id: "dark", label: "Dark", backdrop: "#161920" },
+    { id: "studio", label: "Studio", backdrop: "#D7DAE0" },
+    { id: "paper", label: "Paper", backdrop: "#DBD5CA" },
+    { id: "dark", label: "Dark", backdrop: "#2E3036" },
   ] as const;
   type ThemeId = (typeof THEMES)[number]["id"];
 
@@ -587,8 +634,16 @@ function wireUI(): void {
     decalManager?.update(currentConfig, assets);
   });
 
+  const hasUnsavedWork = (): boolean =>
+    (Boolean(savedJsonText) && jsonEditor.value.trim() !== savedJsonText.trim()) ||
+    visualEditor.hasDirtyDrafts();
+
   // Reset JSON & restore default logo asset
   document.getElementById("btn-reset-json")?.addEventListener("click", async () => {
+    if (hasUnsavedWork()) {
+      const ok = window.confirm("Reset design to the default template? Your unsaved changes will be lost.");
+      if (!ok) return;
+    }
     await ensureDefaultLogoLoaded();
     if (defaultJsonText) {
       jsonEditor.value = defaultJsonText;
@@ -621,19 +676,35 @@ function wireUI(): void {
 
   // Upload ZIP
   document.getElementById("input-load-project")?.addEventListener("change", async (e) => {
-    const file = (e.target as HTMLInputElement).files?.[0];
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
     if (!file) return;
+    if (hasUnsavedWork()) {
+      const ok = window.confirm("Open this ZIP project? Your unsaved changes will be replaced.");
+      if (!ok) {
+        input.value = "";
+        return;
+      }
+    }
     await handleZipUpload(file);
-    (e.target as HTMLInputElement).value = "";
+    input.value = "";
   });
 
   // Open Folder
   document.getElementById("input-load-folder")?.addEventListener("change", async (e) => {
     projectMenuEl.open = false;
-    const files = (e.target as HTMLInputElement).files;
+    const input = e.target as HTMLInputElement;
+    const files = input.files;
     if (!files || files.length === 0) return;
+    if (hasUnsavedWork()) {
+      const ok = window.confirm("Open this folder? Your unsaved changes will be replaced.");
+      if (!ok) {
+        input.value = "";
+        return;
+      }
+    }
     await handleFolderUpload(files);
-    (e.target as HTMLInputElement).value = "";
+    input.value = "";
   });
 
   // Add individual image asset
@@ -648,16 +719,22 @@ function wireUI(): void {
     (e.target as HTMLInputElement).value = "";
   });
 
-  // Export bundle ZIP
+  // Export bundle ZIP (flush any unapplied text box drafts first so nothing is lost)
   document.getElementById("btn-export-bundle")?.addEventListener("click", async () => {
+    if (visualEditor.applyDirtyDrafts() > 0) {
+      window.clearTimeout(debounceTimer);
+      window.clearTimeout(previewTimer);
+      applyJson();
+    }
     const safeName = (currentConfig.meta?.class_name || "Class").replace(/[^a-z0-9_-]+/gi, "_");
     await exportProjectBundleZip(jsonEditor.value, assets, `${safeName}_shirt_bundle.zip`);
     savedJsonText = jsonEditor.value;
   });
 
-  // Warn before closing/reloading if there are unsaved design changes
+  // Warn before closing/reloading if there are unsaved design changes or unapplied text drafts
   window.addEventListener("beforeunload", (event) => {
-    if (!savedJsonText || jsonEditor.value.trim() === savedJsonText.trim()) return;
+    const hasUnsavedJson = Boolean(savedJsonText) && jsonEditor.value.trim() !== savedJsonText.trim();
+    if (!hasUnsavedJson && !visualEditor.hasDirtyDrafts()) return;
     event.preventDefault();
     event.returnValue = "";
     // If the user cancels leaving, the page stays alive — do a full WebGL + decals + controls recovery.
@@ -670,6 +747,7 @@ function wireUI(): void {
     exportMockupBtn.disabled = true;
     exportMockupBtn.textContent = "Rendering…";
     try {
+      visualEditor.applyDirtyDrafts();
       window.clearTimeout(debounceTimer);
       window.clearTimeout(previewTimer);
       applyJson();
@@ -688,6 +766,67 @@ function wireUI(): void {
     } finally {
       exportMockupBtn.disabled = false;
       exportMockupBtn.textContent = originalText;
+    }
+  });
+
+  // Mobile Option A (Split Studio): bottom tab bar & forwarding buttons (desktop untouched)
+  const appEl = document.getElementById("app");
+  const mobileTabs = Array.from(document.querySelectorAll<HTMLButtonElement>(".mobile-tab[data-mtab]"));
+  const setMobileTab = (tab: string): void => {
+    if (!appEl) return;
+    appEl.dataset.mobileTab = tab;
+    for (const btn of mobileTabs) {
+      const active = btn.dataset.mtab === tab;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", String(active));
+    }
+    const section = document.querySelector<HTMLDetailsElement>(`.control-section[data-mobile-tab="${tab}"]`);
+    if (section) section.open = true;
+    const sidebar = document.querySelector<HTMLElement>(".sidebar");
+    if (sidebar) sidebar.scrollTop = 0;
+  };
+  for (const btn of mobileTabs) {
+    btn.addEventListener("click", () => {
+      if (btn.dataset.mtab) setMobileTab(btn.dataset.mtab);
+    });
+  }
+  document.getElementById("btn-mobile-checks")?.addEventListener("click", () => {
+    setMobileTab("export");
+    validationDrawerEl.open = true;
+    validationDrawerEl.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+  document.getElementById("btn-mobile-theme")?.addEventListener("click", () => {
+    document.getElementById("btn-theme-toggle")?.click();
+  });
+  document.getElementById("m-btn-export-mockup")?.addEventListener("click", () => exportMockupBtn.click());
+  document.getElementById("m-btn-export-bundle")?.addEventListener("click", () => {
+    document.getElementById("btn-export-bundle")?.click();
+  });
+  document.getElementById("m-btn-open-zip")?.addEventListener("click", () => {
+    document.getElementById("input-load-project")?.click();
+  });
+  document.getElementById("m-btn-open-folder")?.addEventListener("click", () => {
+    document.getElementById("input-load-folder")?.click();
+  });
+  document.getElementById("m-btn-template")?.addEventListener("click", () => {
+    document.getElementById("btn-download-template")?.click();
+  });
+  document.getElementById("m-btn-scene")?.addEventListener("click", () => {
+    const sceneMenu = document.querySelector<HTMLDetailsElement>("#scene-menu, .scene-popover, .scene-menu");
+    if (sceneMenu) sceneMenu.open = !sceneMenu.open;
+  });
+  document.getElementById("m-btn-dev-mode")?.addEventListener("click", () => {
+    document.getElementById("btn-dev-mode")?.click();
+  });
+  document.getElementById("m-btn-reset")?.addEventListener("click", () => {
+    document.getElementById("btn-reset-json")?.click();
+  });
+  // Keep focused field visible above the on-screen keyboard on phones
+  document.querySelector(".sidebar")?.addEventListener("focusin", (event) => {
+    if (window.innerWidth > 600) return;
+    const target = event.target as HTMLElement | null;
+    if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT")) {
+      window.setTimeout(() => target.scrollIntoView({ block: "center", behavior: "smooth" }), 220);
     }
   });
 }
