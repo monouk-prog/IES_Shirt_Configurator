@@ -2324,6 +2324,17 @@ export class VisualEditor {
       activeRange = end > start ? { start, end } : null;
       markDirty();
     });
+    textarea.addEventListener("keydown", (event) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+      const key = event.key.toLowerCase();
+      if (key === "b") {
+        event.preventDefault();
+        boldBtn.click();
+      } else if (key === "i") {
+        event.preventDefault();
+        italicBtn.click();
+      }
+    });
 
     // Optional per-block offset & rotation
     const offsetDetails = element("details", "block-offset-details");
