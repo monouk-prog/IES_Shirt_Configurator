@@ -187,6 +187,7 @@ export function createColorPopover(options: ColorPopoverOptions): ColorPopoverHa
     slider.max = idx === 0 ? "360" : "100";
     slider.step = "1";
     slider.value = String(Math.round(hsl[idx]));
+    slider.setAttribute("aria-label", `${options.label || "Color"} ${idx === 0 ? "hue" : idx === 1 ? "saturation" : "lightness"}`);
     const numWrap = el("span", "slider-num-wrap");
     const numInput = el("input", "slider-num-input");
     numInput.type = "number";

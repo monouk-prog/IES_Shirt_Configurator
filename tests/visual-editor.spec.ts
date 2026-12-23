@@ -64,12 +64,12 @@ test("clicking a meta.* warning in Checks opens Design details and focuses the f
 
 test("portaled color popover, hex input, and HSL sliders synchronize with JSON", async ({ page }) => {
   const bodyField = page.locator(".design-field").filter({ hasText: /^Body/ }).first();
-  const hexInput = bodyField.locator("input.hex-input");
+  const hexInput = bodyField.getByRole("textbox", { name: "Body hex code", exact: true });
   await hexInput.fill("#FF0000");
   expect((await readConfig(page)).colors.body).toBe("#FF0000");
 
-  await bodyField.locator("button.color-popover-trigger").click();
-  const popover = page.locator(".color-popover-panel:visible").first();
+  await bodyField.locator("button.rich-color-trigger").click();
+  const popover = page.locator(".rich-color-popover:visible").first();
   await expect(popover).toBeVisible();
   await popover.getByRole("slider", { name: /hue/i }).fill("120");
   await expect(hexInput).toHaveValue("#00FF00");
@@ -80,7 +80,7 @@ test("fabric selector, Show trim, and Separate collar & trim update JSON", async
   await page.getByRole("button", { name: "Polyester", exact: true }).click();
   expect((await readConfig(page)).fabric).toBe("polyester");
 
-  const showTrim = page.locator("#toggle-show-trim");
+  const showTrim = page.locator("#field-colors-show_trim");
   await expect(showTrim).toBeChecked();
   await showTrim.uncheck();
   expect((await readConfig(page)).colors.show_trim).toBe(false);
@@ -95,7 +95,7 @@ test("fabric selector, Show trim, and Separate collar & trim update JSON", async
 });
 
 test("body gradient toggle, stop add, and Line styling zeroed defaults", async ({ page }) => {
-  await page.locator("#toggle-body-gradient").check();
+  await page.locator("#field-colors-body_gradient-enabled").check();
   expect((await readConfig(page)).colors.body_gradient.enabled).toBe(true);
 
   await page.getByText("Line styling", { exact: true }).click();

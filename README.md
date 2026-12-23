@@ -1,4 +1,4 @@
-# IP Shirt Configurator
+# IP Shirt Studio
 
 A static 3D polo shirt configurator for the International Programme Department Shirt Design Competition. See [SPEC.md](SPEC.md) for the workflow, JSON schema, and competition requirements.
 
@@ -43,7 +43,8 @@ The sidebar opens with visual controls that update `shirt.json` and the preview 
 - **Colors & themes:** Pick colors with the unified inline popover (quick swatches, live preview swatch beside hex code, and `H / S / L` sliders with decimal inputs). Use the top-bar theme button to cycle **Studio**, **Paper**, and **Dark**.
 - **Body color gradient:** Enable a procedural body-only gradient with up to **5 color stops**, a **multi-knob distribution slider**, orientation controls, and up to **2 extra oriented gradient layers**.
 - **Line styling:** Dedicated section with **Body**, **Collar**, **Left Trim**, and **Right Trim**. Adjust color, thickness, height, rotation (roll/tilt), and pitch (front/back tilt on body/trim, subtle arch curve on collar). **Collar** wraps along the outer collar only via the dedicated `collar_OUTER` material and `UV_CollarLine` (`TEXCOORD_1`). Left/Right Trim wrap around each sleeve and clip at the torso.
-- **Artwork & lettering:** Unified collapsible block editor shared by all 4 areas (`Front Chest`, `Back`, `Left Sleeve`, `Right Sleeve`). Add **Text boxes** (with alignment icons, per-selection bold/italic/color/size/font, rotation, and **Apply to shirt** / **Discard** confirmation) and **Images** (asset picker, scale, rotation, offset).
+- **Artwork & lettering:** Unified collapsible block editor shared by all 4 areas (`Front Chest`, `Back`, `Left Sleeve`, `Right Sleeve`). Includes an **Auto layout** toggle (default ON) with a clickable **3×3 alignment grid**, compact 2-row **Padding (%)** (`L`/`R` and `T`/`B`), and **Spacing (px)** — toggle OFF for **Freeform** `(x, y)` positioning from the UV map center `(0, 0)`. Add **Text boxes** (with alignment icons, per-selection bold/italic/color/size/font, rotation, and **Apply to shirt** / **Discard** confirmation) and **Images** (asset picker, scale, rotation, offset), and reorder blocks via drag-and-drop (`⋮⋮`) or `↑` / `↓`.
+- **Unsaved changes guard:** Warns before closing or reloading when edits haven't been exported, and automatically recovers the 3D viewer, lighting, controls, and decals if leaving is canceled.
 - **Sliders & precision:** Every slider includes an inline numeric input box supporting decimal values.
 - **3D Scene popover:** Adjust directional key light **Intensity**, **Angle**, and **Backdrop** color.
 - **Developer mode:** Enable `More ▾ → Developer mode` to reveal the `shirt.json` tab and the **Bounds Debug** overlay. Valid JSON changes update the visual controls; invalid JSON preserves the last valid preview until corrected.
