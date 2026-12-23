@@ -843,8 +843,36 @@ function wireUI(): void {
   document.getElementById("m-btn-template")?.addEventListener("click", () => {
     document.getElementById("btn-download-template")?.click();
   });
+  // Close topbar More menu / Scene popover on Escape and return focus to their trigger (D6)
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    if (projectMenuEl.open) {
+      projectMenuEl.open = false;
+      projectMenuEl.querySelector("summary")?.focus();
+      return;
+    }
+    const lightingEl = document.getElementById("lighting-control") as HTMLDetailsElement | null;
+    if (lightingEl?.open) {
+      lightingEl.open = false;
+      lightingEl.querySelector("summary")?.focus();
+    }
+  });
+
+  // Prevent mouse scroll wheel from accidentally changing focused number inputs while scrolling (D5)
+  document.addEventListener(
+    "wheel",
+    (event) => {
+      const active = document.activeElement;
+      if (active instanceof HTMLInputElement && active.type === "number" && active === event.target) {
+        active.blur();
+      }
+    },
+    { passive: true },
+  );
+
+  // Mobile button forwards to the real #lighting-control popover
   document.getElementById("m-btn-scene")?.addEventListener("click", () => {
-    const sceneMenu = document.querySelector<HTMLDetailsElement>("#scene-menu, .scene-popover, .scene-menu");
+    const sceneMenu = document.getElementById("lighting-control") as HTMLDetailsElement | null;
     if (sceneMenu) sceneMenu.open = !sceneMenu.open;
   });
   document.getElementById("m-btn-dev-mode")?.addEventListener("click", () => {
