@@ -120,6 +120,9 @@ export class ShirtDecalManager {
   private readonly maxAnisotropy: number;
   private debugHelpers = new THREE.Group();
   private showDebug = false;
+  private readonly zoneMeshes = new Map<DecalZoneKey, THREE.Mesh>();
+  private readonly zoneHelpers = new Map<DecalZoneKey, THREE.Box3Helper>();
+  private readonly zoneSigs = new Map<DecalZoneKey, string>();
   readonly overflowZones = new Set<DecalZoneKey>();
 
   constructor(targetMeshes: THREE.Mesh[], maxAnisotropy = 4) {
@@ -140,14 +143,22 @@ export class ShirtDecalManager {
     this.debugHelpers.visible = show;
   }
 
-  update(config: ShirtConfig, assets: Map<string, LoadedAsset>): DecalZoneKey[] {
-    this.clearDecals();
-    this.overflowZones.clear();
+  update(config: ShirtConfig, assets: Map<string, LoadedAsset>, forceRebuild = false): DecalZoneKey[] {
     const p = config.placements ?? {};
-
+    const assetsSig = Array.from(assets.entries())
+      .map(([k, v]) => `${k}:${v.url}`)
+      .sort()
+      .join("|");
     const zones: DecalZoneKey[] = ["front_left_chest", "back", "left_sleeve", "right_sleeve"];
+
     for (const key of zones) {
       const zone = p[key];
+      const sig = `${this.showDebug ? "1" : "0"}|${assetsSig}|${JSON.stringify(zone ?? null)}`;
+      if (!forceRebuild && this.zoneSigs.get(key) === sig) {
+        continue;
+      }
+      this.clearZone(key);
+      this.zoneSigs.set(key, sig);
       if (!zone) continue;
       if (Array.isArray(zone.blocks)) {
         this.buildBlockZoneDecal(key, zone, assets);
@@ -726,6 +737,7 @@ export class ShirtDecalManager {
     decalMesh.name = `decal_${key}`;
     decalMesh.renderOrder = 1;
     this.group.add(decalMesh);
+    this.zoneMeshes.set(key, decalMesh);
 
     // Add debug box helper
     const boxHelper = new THREE.Box3Helper(
@@ -733,32 +745,34 @@ export class ShirtDecalManager {
       0xef4444,
     );
     this.debugHelpers.add(boxHelper);
+    this.zoneHelpers.set(key, boxHelper);
+  }
+
+  private clearZone(key: DecalZoneKey): void {
+    this.overflowZones.delete(key);
+    const mesh = this.zoneMeshes.get(key);
+    if (mesh) {
+      this.group.remove(mesh);
+      mesh.geometry.dispose();
+      const mat = mesh.material as THREE.MeshStandardMaterial;
+      mat.map?.dispose();
+      mat.dispose();
+      mesh.dispose();
+      this.zoneMeshes.delete(key);
+    }
+    const helper = this.zoneHelpers.get(key);
+    if (helper) {
+      this.debugHelpers.remove(helper);
+      helper.geometry?.dispose();
+      (helper.material as THREE.Material)?.dispose();
+      this.zoneHelpers.delete(key);
+    }
   }
 
   private clearDecals(): void {
-    const toRemove: THREE.Object3D[] = [];
-    for (const child of this.group.children) {
-      if (child !== this.debugHelpers) {
-        toRemove.push(child);
-      }
-    }
-    for (const obj of toRemove) {
-      this.group.remove(obj);
-      const mesh = obj as THREE.Mesh;
-      if (mesh.isMesh) {
-        mesh.geometry.dispose();
-        const mat = mesh.material as THREE.MeshStandardMaterial;
-        mat.map?.dispose();
-        mat.dispose();
-      }
-      mesh.dispose();
-    }
-    while (this.debugHelpers.children.length > 0) {
-      const h = this.debugHelpers.children[0] as THREE.Box3Helper;
-      this.debugHelpers.remove(h);
-      h.geometry?.dispose();
-      (h.material as THREE.Material)?.dispose();
-    }
+    const zones: DecalZoneKey[] = ["front_left_chest", "back", "left_sleeve", "right_sleeve"];
+    for (const key of zones) this.clearZone(key);
+    this.zoneSigs.clear();
   }
 
   dispose(): void {

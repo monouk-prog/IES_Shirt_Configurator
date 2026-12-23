@@ -22,6 +22,9 @@ export class StudioScene {
   private readonly container: HTMLElement;
   private readonly timer: THREE.Timer;
   private readonly resizeObserver: ResizeObserver;
+  private readonly onContextLost: (e: Event) => void;
+  private readonly onContextRestored: () => void;
+  private readonly onVisibilityOrPageShow: () => void;
   private readonly hemiLight: THREE.HemisphereLight;
   private readonly keyLight: THREE.DirectionalLight;
   private readonly fillLight: THREE.DirectionalLight;
@@ -29,6 +32,7 @@ export class StudioScene {
   private readonly lightRadius: number;
   private readonly lightElevation: number;
   private envTexture: THREE.Texture;
+  onRecovered?: () => void;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -113,15 +117,70 @@ export class StudioScene {
     this.timer = new THREE.Timer();
     this.timer.connect(document);
 
+    this.startLoop();
+
+    this.onContextLost = (e: Event) => {
+      e.preventDefault();
+    };
+    this.onContextRestored = () => {
+      this.resume(true);
+    };
+    this.onVisibilityOrPageShow = () => {
+      if (!document.hidden) this.resume(false);
+    };
+    this.renderer.domElement.addEventListener("webglcontextlost", this.onContextLost);
+    this.renderer.domElement.addEventListener("webglcontextrestored", this.onContextRestored);
+    window.addEventListener("pageshow", this.onVisibilityOrPageShow);
+    document.addEventListener("visibilitychange", this.onVisibilityOrPageShow);
+
+    // Resize handling
+    this.resizeObserver = new ResizeObserver(() => this.handleResize());
+    this.resizeObserver.observe(container);
+  }
+
+  private startLoop(): void {
     this.renderer.setAnimationLoop(() => {
       this.timer.update();
       this.controls.update();
       this.renderer.render(this.scene, this.camera);
     });
+  }
 
-    // Resize handling
-    this.resizeObserver = new ResizeObserver(() => this.handleResize());
-    this.resizeObserver.observe(container);
+  /**
+   * Restarts the render loop, re-syncs viewport size, and renders a fresh frame.
+   * Recovers cleanly after a canceled `beforeunload` dialog, bfcache restore, or tab wake.
+   */
+  private rebuildEnvironment(): void {
+    const oldEnv = this.envTexture;
+    const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
+    const room = new RoomEnvironment();
+    this.envTexture = pmremGenerator.fromScene(room, 0.04).texture;
+    this.scene.environment = this.envTexture;
+    room.dispose();
+    pmremGenerator.dispose();
+    oldEnv.dispose();
+  }
+
+  /**
+   * Restarts the render loop, re-syncs viewport size, resets OrbitControls pointer state,
+   * refreshes lighting/shadow maps, and invokes `onRecovered` so decals/textures re-upload.
+   */
+  resume(fullRefresh = true): void {
+    this.renderer.setAnimationLoop(null);
+    this.timer.reset();
+    this.handleResize();
+    if (fullRefresh) {
+      // Reset OrbitControls state & clear any orphaned pointer IDs left by a native dialog.
+      this.controls.disconnect();
+      this.controls.connect(this.renderer.domElement);
+      this.rebuildEnvironment();
+      this.renderer.shadowMap.needsUpdate = true;
+      this.onRecovered?.();
+    }
+    this.controls.enabled = true;
+    this.controls.update();
+    this.renderer.render(this.scene, this.camera);
+    this.startLoop();
   }
 
   handleResize(): void {
@@ -188,6 +247,10 @@ export class StudioScene {
 
   dispose(): void {
     this.resizeObserver.disconnect();
+    this.renderer.domElement.removeEventListener("webglcontextlost", this.onContextLost);
+    this.renderer.domElement.removeEventListener("webglcontextrestored", this.onContextRestored);
+    window.removeEventListener("pageshow", this.onVisibilityOrPageShow);
+    document.removeEventListener("visibilitychange", this.onVisibilityOrPageShow);
     this.renderer.setAnimationLoop(null);
     this.timer.dispose();
     this.controls.dispose();

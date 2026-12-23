@@ -1547,8 +1547,8 @@ export class VisualEditor {
   }
 
   private buildBlockZone(panel: HTMLElement, path: string, zoneKey: string): void {
-    // Tonal layout box: Auto layout (padding, spacing, alignment) vs Freeform center-origin (x, y)
-    const layoutBox = element("div", "trim-options-box zone-layout-box");
+    // Integrated layout section (no nested card island): Auto layout vs Freeform center-origin (x, y)
+    const layoutBox = element("div", "zone-layout-section");
     const layoutToggleRow = element("label", "toggle-row zone-layout-toggle");
     const layoutToggle = element("input");
     layoutToggle.type = "checkbox";
@@ -1558,10 +1558,10 @@ export class VisualEditor {
     layoutBox.append(layoutToggleRow);
 
     const autoControls = element("div", "zone-layout-controls");
-    // Figma-style 4-side padding cross (Top / Right / Bottom / Left) pushing objects inward from each edge
+    // Compact 2-row padding grid: row 1 = horizontal (L / R), row 2 = vertical (T / B)
     const padSection = element("div", "zone-pad-section");
     padSection.append(element("span", "field-label", "Padding (%)"));
-    const padCross = element("div", "figma-pad-cross");
+    const padGrid = element("div", "figma-pad-rows");
     const makePadInput = (side: "top" | "right" | "bottom" | "left", short: string, label: string) => {
       const wrap = element("label", `figma-pad-cell is-${side}`);
       wrap.title = `${label} padding (%)`;
@@ -1582,14 +1582,16 @@ export class VisualEditor {
       wrap.append(input);
       return { wrap, input };
     };
-    const padTopIn = makePadInput("top", "T", "Top");
-    const padRightIn = makePadInput("right", "R", "Right");
-    const padBottomIn = makePadInput("bottom", "B", "Bottom");
     const padLeftIn = makePadInput("left", "L", "Left");
-    const padCenterBox = element("div", "figma-pad-center");
-    padCenterBox.setAttribute("aria-hidden", "true");
-    padCross.append(padTopIn.wrap, padLeftIn.wrap, padCenterBox, padRightIn.wrap, padBottomIn.wrap);
-    padSection.append(padCross);
+    const padRightIn = makePadInput("right", "R", "Right");
+    const padTopIn = makePadInput("top", "T", "Top");
+    const padBottomIn = makePadInput("bottom", "B", "Bottom");
+    const hPadRow = element("div", "figma-pad-row");
+    hPadRow.append(padLeftIn.wrap, padRightIn.wrap);
+    const vPadRow = element("div", "figma-pad-row");
+    vPadRow.append(padTopIn.wrap, padBottomIn.wrap);
+    padGrid.append(hPadRow, vPadRow);
+    padSection.append(padGrid);
 
     const gapRow = element("label", "block-gap-row");
     gapRow.htmlFor = `field-${zoneKey}-gap`;
@@ -1602,35 +1604,39 @@ export class VisualEditor {
     gapInput.step = "2";
     gapRow.append(gapLabel, gapInput);
 
-    const alignGrid = element("div", "zone-align-grid");
-    const hAlignGroup = element("div", "zone-align-group");
-    hAlignGroup.append(element("span", "field-label", "Horizontal"));
-    const hAlignBar = element("div", "zone-align-bar");
-    const hAlignBtns = new Map<"left" | "center" | "right", HTMLButtonElement>();
-    for (const [val, label] of [["left", "Left"], ["center", "Center"], ["right", "Right"]] as const) {
-      const btn = element("button", "grad-preset-btn zone-align-btn", label);
-      btn.type = "button";
-      btn.addEventListener("click", () => this.write(`${path}.align_h`, val));
-      hAlignBtns.set(val, btn);
-      hAlignBar.append(btn);
+    const alignWrap = element("div", "align-3x3-wrap");
+    alignWrap.append(element("span", "field-label", "Align"));
+    const align3x3 = element("div", "align-3x3-grid");
+    align3x3.setAttribute("role", "group");
+    align3x3.setAttribute("aria-label", `${zoneKey} 3x3 alignment`);
+    const alignBtns = new Map<string, HTMLButtonElement>();
+    const vVals = ["top", "center", "bottom"] as const;
+    const hVals = ["left", "center", "right"] as const;
+    for (const v of vVals) {
+      for (const h of hVals) {
+        const key = `${v}:${h}`;
+        const label = `Align ${v} ${h}`;
+        const btn = element("button", "align-3x3-cell");
+        btn.type = "button";
+        btn.title = `${v[0].toUpperCase()}${v.slice(1)} ${h}`;
+        btn.setAttribute("aria-label", label);
+        btn.append(element("span", "align-3x3-dot"));
+        btn.addEventListener("click", () => {
+          this.writeChanges([
+            [`${path}.align_h`, h],
+            [`${path}.align_v`, v],
+          ]);
+        });
+        alignBtns.set(key, btn);
+        align3x3.append(btn);
+      }
     }
-    hAlignGroup.append(hAlignBar);
+    alignWrap.append(align3x3);
 
-    const vAlignGroup = element("div", "zone-align-group");
-    vAlignGroup.append(element("span", "field-label", "Vertical"));
-    const vAlignBar = element("div", "zone-align-bar");
-    const vAlignBtns = new Map<"top" | "center" | "bottom", HTMLButtonElement>();
-    for (const [val, label] of [["top", "Top"], ["center", "Center"], ["bottom", "Bottom"]] as const) {
-      const btn = element("button", "grad-preset-btn zone-align-btn", label);
-      btn.type = "button";
-      btn.addEventListener("click", () => this.write(`${path}.align_v`, val));
-      vAlignBtns.set(val, btn);
-      vAlignBar.append(btn);
-    }
-    vAlignGroup.append(vAlignBar);
-    alignGrid.append(hAlignGroup, vAlignGroup);
+    const layoutTopRow = element("div", "zone-layout-top-row");
+    layoutTopRow.append(alignWrap, padSection);
 
-    autoControls.append(padSection, alignGrid, gapRow);
+    autoControls.append(layoutTopRow, gapRow);
     const freeformHint = element(
       "p",
       "field-help zone-freeform-hint",
@@ -1866,14 +1872,12 @@ export class VisualEditor {
         syncPad(padLeftIn.input, "left");
 
         const alignH = String(getValue(config, `${path}.align_h`, "center") ?? "center");
-        for (const [val, btn] of hAlignBtns) {
-          btn.classList.toggle("active", val === alignH);
-          btn.setAttribute("aria-pressed", String(val === alignH));
-        }
         const alignV = String(getValue(config, `${path}.align_v`, "center") ?? "center");
-        for (const [val, btn] of vAlignBtns) {
-          btn.classList.toggle("active", val === alignV);
-          btn.setAttribute("aria-pressed", String(val === alignV));
+        const activeKey = `${alignV}:${alignH}`;
+        for (const [key, btn] of alignBtns) {
+          const isActive = key === activeKey;
+          btn.classList.toggle("active", isActive);
+          btn.setAttribute("aria-pressed", String(isActive));
         }
 
         const rawGap = Number(getValue(config, `${path}.gap`, 20));

@@ -1591,11 +1591,13 @@ input[type="range"]:active::-moz-range-thumb {
   text-align: center;
 }
 
-.zone-layout-box {
-  margin-bottom: 12px;
+.zone-layout-section {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
+  padding: 2px 0 12px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--border);
 }
 
 .zone-layout-toggle {
@@ -1606,31 +1608,65 @@ input[type="range"]:active::-moz-range-thumb {
 .zone-layout-controls {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
-.zone-align-grid {
+.zone-layout-top-row {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: auto 1fr;
+  gap: 14px;
+  align-items: start;
 }
 
-.zone-align-group {
+.align-3x3-wrap {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
 }
 
-.zone-align-bar {
+.align-3x3-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(3, 31px);
+  grid-template-rows: repeat(3, 31px);
   gap: 4px;
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
 }
 
-.zone-align-btn {
-  padding: 5px 4px;
-  font-size: 11px;
-  text-align: center;
+.align-3x3-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: var(--surface-sunken);
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s, transform 0.08s;
+}
+
+.align-3x3-cell:hover {
+  border-color: var(--accent);
+}
+
+.align-3x3-cell.active {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.align-3x3-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+  background: var(--muted);
+}
+
+.align-3x3-cell.active .align-3x3-dot {
+  width: 10px;
+  height: 10px;
+  background: var(--surface);
 }
 
 .zone-pad-section {
@@ -1639,13 +1675,16 @@ input[type="range"]:active::-moz-range-thumb {
   gap: 6px;
 }
 
-.figma-pad-cross {
+.figma-pad-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.figma-pad-row {
   display: grid;
-  grid-template-columns: 1fr 22px 1fr;
-  grid-template-rows: auto auto auto;
-  gap: 4px;
-  align-items: center;
-  justify-items: center;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
 }
 
 .figma-pad-cell {
@@ -1653,8 +1692,7 @@ input[type="range"]:active::-moz-range-thumb {
   align-items: center;
   gap: 4px;
   width: 100%;
-  max-width: 84px;
-  padding: 2px 6px;
+  padding: 3px 6px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--surface);
@@ -1663,40 +1701,6 @@ input[type="range"]:active::-moz-range-thumb {
 
 .figma-pad-cell:focus-within {
   border-color: var(--accent);
-}
-
-.figma-pad-cell.is-top {
-  grid-column: 2;
-  grid-row: 1;
-  min-width: 66px;
-}
-
-.figma-pad-cell.is-left {
-  grid-column: 1;
-  grid-row: 2;
-  justify-self: end;
-}
-
-.figma-pad-cell.is-right {
-  grid-column: 3;
-  grid-row: 2;
-  justify-self: start;
-}
-
-.figma-pad-cell.is-bottom {
-  grid-column: 2;
-  grid-row: 3;
-  min-width: 66px;
-}
-
-.figma-pad-center {
-  grid-column: 2;
-  grid-row: 2;
-  width: 18px;
-  height: 14px;
-  border: 1px dashed var(--border-strong, var(--border));
-  border-radius: 2px;
-  background: var(--surface-sunken);
 }
 
 .figma-pad-tag {
@@ -1714,9 +1718,9 @@ input[type="range"]:active::-moz-range-thumb {
   background: transparent;
   color: var(--text);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 10px;
   text-align: right;
-  padding: 2px 0;
+  padding: 1px 0;
   outline: none;
 }
 

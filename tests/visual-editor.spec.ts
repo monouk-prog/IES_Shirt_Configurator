@@ -141,8 +141,8 @@ test("unified block editor supports adding, reordering, and auto-layout / freefo
   const autoToggle = page.locator("#toggle-layout-back");
   await expect(autoToggle).toBeChecked();
   await panel.locator("#field-back-padding_top").fill("12");
-  await panel.getByRole("button", { name: "Top", exact: true }).click();
-  expect((await readConfig(page)).placements.back).toMatchObject({ padding_top: 12, align_v: "top" });
+  await panel.getByRole("button", { name: "Align top center", exact: true }).click();
+  expect((await readConfig(page)).placements.back).toMatchObject({ padding_top: 12, align_v: "top", align_h: "center" });
 
   await autoToggle.uncheck();
   const freeformConfig = await readConfig(page);

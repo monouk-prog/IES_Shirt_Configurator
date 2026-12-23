@@ -31,9 +31,26 @@ const projectMenuEl = document.getElementById("project-menu") as HTMLDetailsElem
 
 const studio = new StudioScene(viewportEl);
 let decalManager: ShirtDecalManager | null = null;
+
+studio.onRecovered = () => {
+  if (!poloModel) return;
+  poloModel.materials.forEach((mat) => {
+    if (mat.map) mat.map.needsUpdate = true;
+    if (mat.normalMap) mat.normalMap.needsUpdate = true;
+    if (mat.roughnessMap) mat.roughnessMap.needsUpdate = true;
+    mat.needsUpdate = true;
+  });
+  poloModel.applyColors(currentConfig.colors);
+  poloModel.applyFabric(currentConfig.fabric);
+  poloModel.applyLines(currentConfig.patterns?.lines);
+  if (decalManager) {
+    decalManager.update(currentConfig, assets, true);
+  }
+};
 let poloModel: PoloModelHandle | null = null;
 let currentConfig: ShirtConfig = DEFAULT_CONFIG;
 let defaultJsonText = "";
+let savedJsonText = "";
 let placementDebug = false;
 let lastPlacementsKey = "";
 let assetsVersion = 0;
@@ -271,6 +288,7 @@ async function loadDefaultTemplate(): Promise<void> {
     if (jsonRes.ok) {
       defaultJsonText = await jsonRes.text();
       jsonEditor.value = defaultJsonText;
+      savedJsonText = defaultJsonText;
     }
   } catch (err) {
     console.warn("Could not load default shirt.json:", err);
@@ -305,6 +323,7 @@ async function handleZipUpload(file: File): Promise<void> {
 
   if (jsonContent) {
     jsonEditor.value = jsonContent;
+    savedJsonText = jsonContent;
   }
   renderAssetList();
   applyJson();
@@ -330,6 +349,7 @@ async function handleFolderUpload(files: FileList): Promise<void> {
 
   if (jsonContent) {
     jsonEditor.value = jsonContent;
+    savedJsonText = jsonContent;
   }
   renderAssetList();
   applyJson();
@@ -572,6 +592,7 @@ function wireUI(): void {
     await ensureDefaultLogoLoaded();
     if (defaultJsonText) {
       jsonEditor.value = defaultJsonText;
+      savedJsonText = defaultJsonText;
     }
     renderAssetList();
     applyJson();
@@ -631,6 +652,16 @@ function wireUI(): void {
   document.getElementById("btn-export-bundle")?.addEventListener("click", async () => {
     const safeName = (currentConfig.meta?.class_name || "Class").replace(/[^a-z0-9_-]+/gi, "_");
     await exportProjectBundleZip(jsonEditor.value, assets, `${safeName}_shirt_bundle.zip`);
+    savedJsonText = jsonEditor.value;
+  });
+
+  // Warn before closing/reloading if there are unsaved design changes
+  window.addEventListener("beforeunload", (event) => {
+    if (!savedJsonText || jsonEditor.value.trim() === savedJsonText.trim()) return;
+    event.preventDefault();
+    event.returnValue = "";
+    // If the user cancels leaving, the page stays alive — do a full WebGL + decals + controls recovery.
+    window.setTimeout(() => studio.resume(true), 150);
   });
 
   // Export 2×2 voting mockup PNG
