@@ -90,6 +90,7 @@ Optimized Blender-exported glTF v2 structure (**`3.78 MB`**, down from `5.74 MB`
     "design_name": "",
     "authors": []
   },
+  "fabric": "cotton",
   "colors": {
     "body": "#F5F5F0",
     "body_gradient": {
@@ -100,20 +101,21 @@ Optimized Blender-exported glTF v2 structure (**`3.78 MB`**, down from `5.74 MB`
       "layers": []
     },
     "collar": "#1B2A4A",
+    "trim": null,
+    "show_trim": true,
     "placket": "#1B2A4A",
     "buttons": "#FFFFFF"
   },
   "patterns": {
     "collar_stripes": { "enabled": false, "colors": ["#FFFFFF"], "width": 6 },
-    "cuff_stripes": { "enabled": false, "colors": ["#FFFFFF"], "width": 6 },
     "lines": [
       {
         "target": "left_trim",
         "color": "#FFFFFF",
         "thickness": 0.5,
         "height": 23,
-        "rotation": -52,
-        "pitch": -1
+        "rotation": 0,
+        "pitch": 0
       }
     ]
   },

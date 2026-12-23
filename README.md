@@ -93,10 +93,6 @@ The app loads `public/models/polo_shirt.glb`. When editing and re-exporting the 
 4. Downsize embedded textures to **1K–2K** (avoid 4K PNGs) so the exported `.glb` stays fast to load on the web (~5–10 MB).
 5. Export via **File → Export → glTF 2.0 (`.glb`)** directly to `public/models/polo_shirt.glb`.
 
-### Note on the current code workaround
-
-Because the current `public/models/polo_shirt.glb` still has `cotton_jersey_anisotropy_rotation_4k` connected to `Base Color`, [src/scene/poloModel.ts](src/scene/poloModel.ts) temporarily disposes and clears `bodyEntry.mat.map` while keeping `normalMap` so `colors.body` renders at its true brightness. Once you re-export with a proper albedo/diffuse map, you can remove those lines in `src/scene/poloModel.ts` to re-enable the fabric base color map.
-
 ## Planned fixes and features
 
 ### Design Details

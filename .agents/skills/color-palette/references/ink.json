@@ -1,8 +1,0 @@
-{
-  "name": "Ink: navy text and surfaces with a teal accent",
-  "themes": {
-    "studio": { "bg": "#EDF0F4", "surface": "#FFFFFF", "text": "#1B2A4A", "muted": "#4E5A73", "border": "#D3D9E3", "control-border": "#76819A", "accent": "#0F6E6A", "on-accent": "#FFFFFF", "focus": "#0F6E6A", "warning": "#8A5200", "danger": "#AE2A2A", "backdrop": "#D8DBE0" },
-    "paper": { "bg": "#F4F3F0", "surface": "#FDFCFA", "text": "#22283A", "muted": "#575C6B", "border": "#DDDAD3", "control-border": "#7E7B74", "accent": "#2F4A86", "on-accent": "#FFFFFF", "focus": "#2F4A86", "warning": "#855000", "danger": "#A8291F", "backdrop": "#DDDBD6" },
-    "dark": { "bg": "#121826", "surface": "#1A2233", "text": "#E8ECF5", "muted": "#A4AEC4", "border": "#2E3950", "control-border": "#68769A", "accent": "#5FD0C4", "on-accent": "#06201D", "focus": "#5FD0C4", "warning": "#F0BC66", "danger": "#FF9E96", "backdrop": "#2C303A" }
-  }
-}
